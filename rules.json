@@ -1,0 +1,1 @@
+[{"description":"安装地点不为空","expression":"strlen(row.Area)\u003e0","index":0}]

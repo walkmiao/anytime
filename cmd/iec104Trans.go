@@ -1,0 +1,76 @@
+/*
+Copyright © 2025 NAME HERE <EMAIL ADDRESS>
+*/
+package cmd
+
+import (
+	"anytime/utils/ftp"
+	"github.com/spf13/cobra"
+	"log"
+	"strings"
+)
+
+// iec104TransCmd represents the iec104Trans command
+var iec104TransCmd = &cobra.Command{
+	Use:   "add104",
+	Short: "为IEC104转发添加转发IP和测点",
+	Long:  `为IEC104转发添加转发IP和测点,参数为IP,IP,设备名称`,
+	Run: func(cmd *cobra.Command, args []string) {
+		t, err := cmd.Flags().GetString("ip")
+		if err != nil {
+			log.Fatalf("未指定目标KC521B的IP:%v\n", err)
+		}
+		name, err := cmd.Flags().GetString("name")
+		if err != nil {
+			log.Fatalf("未指定目标KC521B的名称:%v\n", err)
+		}
+		reboot, err := cmd.Flags().GetBool("reboot")
+		if err != nil {
+			log.Fatalf("未指定目标KC521B的重启选项：%v\n", err)
+		}
+		upload, err := cmd.Flags().GetBool("upload")
+		if err != nil {
+			log.Fatalf("未指定目标KC521B的是否上传选项：%v\n", err)
+		}
+		log.Printf("目前KC521B的IP：%s  名称：%s 是否重启:%v 是否上传编辑文件:%v \n", t, name, reboot, upload)
+		var client = ftp.FTPServer{
+			Name:   name,
+			Addr:   t,
+			Upload: upload,
+		}
+		if !strings.Contains(client.Addr, ":") {
+			client.Addr = client.Addr + ":21"
+		}
+		if err := client.Work(); err != nil {
+			log.Printf("处理文件失败:%v\n", err)
+		}
+		if reboot {
+			log.Printf("指定重启命令，开始登录并重启>>>>>>\n")
+			var tel ftp.TelnetClient = ftp.TelnetClient{
+				Ip:       t,
+				Port:     "23",
+				User:     "",
+				Password: "",
+				Command:  "reboot",
+			}
+			if err = tel.Login(); err != nil {
+				log.Printf("执行telnet 登录失败:%v\n", err)
+			}
+		}
+	},
+}
+
+func init() {
+	rootCmd.AddCommand(iec104TransCmd)
+
+	// Here you will define your flags and configuration settings.
+
+	// Cobra supports Persistent Flags which will work for this command
+	// and all subcommands, e.g.:
+	rootCmd.PersistentFlags().StringP("ip", "i", "", "指定kc521b的IP")
+	rootCmd.PersistentFlags().StringP("name", "n", "", "指定kc521b的名称")
+	rootCmd.PersistentFlags().BoolP("reboot", "r", false, "是否对服务器进行重启")
+	rootCmd.PersistentFlags().BoolP("upload", "u", false, "是否上传编辑文件到服务器")
+	rootCmd.MarkPersistentFlagRequired("ip")
+
+}

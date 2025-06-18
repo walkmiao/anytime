@@ -1,0 +1,22 @@
+accounts:
+  - user: root
+    password: root
+  - user: root
+    password: Sbbdlyx123
+
+kc521b:
+  - 127.0.0.1
+  - 127.0.0.2
+
+
+fetch:
+  timeout: 10
+  serverPath: .
+  storePath: ./myftp
+  filters: ".so|CSMain|yklog"
+  files:
+    - port
+    - device
+    - trnyx
+    - trnyc
+    - trnym #需要拉取的文件

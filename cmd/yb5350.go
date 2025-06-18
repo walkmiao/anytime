@@ -239,19 +239,18 @@ var yb5350Cmd = &cobra.Command{
 		}
 		dir := filepath.Dir(directory)
 		base := filepath.Base(directory) + "-bak-" + time.Now().Format("20060102-150405")
-		blockDir := path.Join(dir, base)
-		log.Infof("dir:%s base:%s 复制目录为:%s\n", dir, base, blockDir)
-		err = cp.Copy(directory, blockDir)
+		backupDir := path.Join(dir, base)
+		err = cp.Copy(directory, backupDir)
 		if err != nil {
-			log.Fatalf("复制目录失败:%v\n", err)
+			log.Fatalf("备份KC521B配置目录失败（%s）:%v\n", backupDir, err)
 		}
-		log.Info("复制目录成功,准备开始处理....")
-		log.Info("1.开始处理block块文件")
+		log.Infof("已备份目录:%s\n", backupDir)
+		log.Infof("1.开始处理目录（%s）中的block块文件!\n", directory)
 		//1.先找到block文件，更新block的内容
-		blockPath := path.Join(blockDir, "block")
-		blockBakPath := path.Join(blockDir, "block.bak")
+		blockPath := path.Join(directory, "block")
+		blockBakPath := path.Join(directory, "block.bak")
 		if err = handleBlock(blockPath, blockBakPath, ids); err != nil {
-			log.Fatal(err)
+			log.Fatalf("处理block文件发生错误", err)
 		}
 		//重命名临时文件，删除旧文件
 		if err = os.Remove(blockBakPath); err != nil {
@@ -259,19 +258,19 @@ var yb5350Cmd = &cobra.Command{
 		}
 
 		//2.更新device文件中的设备名称
-		log.Info("2.开始处理device文件")
-		devPath := path.Join(blockDir, "device")
-		devBakPath := path.Join(blockDir, "device.bak")
+		log.Infof("2.开始处理目录(%s)中的device文件!\n", directory)
+		devPath := path.Join(directory, "device")
+		devBakPath := path.Join(directory, "device.bak")
 		if err = handleDevice(devPath, devBakPath, ids); err != nil {
-			log.Fatal(err)
+			log.Fatalf("处理device文件发生错误:%v", err)
 		}
 		if err = os.Remove(devBakPath); err != nil {
 			log.Fatal(err)
 		}
 		//3.更新yc文件内容
-		log.Info("3.开始处理YC文件")
-		ycPath := path.Join(blockDir, "yc")
-		ycBakPath := path.Join(blockDir, "yc.bak")
+		log.Infof("3.开始处理目录（%s）中的YC文件!\n", directory)
+		ycPath := path.Join(directory, "yc")
+		ycBakPath := path.Join(directory, "yc.bak")
 		if err = handleYc(ycPath, ycBakPath, ids); err != nil {
 			log.Fatal(err)
 		}
@@ -279,16 +278,16 @@ var yb5350Cmd = &cobra.Command{
 			log.Fatal(err)
 		}
 		//4.更新yx文件内容
-		log.Info("4.开始处理YX文件")
-		yxPath := path.Join(blockDir, "yx")
-		yxBakPath := path.Join(blockDir, "yx.bak")
+		log.Infof("4.开始处理目录（%s）中的YX文件!\n", directory)
+		yxPath := path.Join(directory, "yx")
+		yxBakPath := path.Join(directory, "yx.bak")
 		if err = handleYx(yxPath, yxBakPath, ids); err != nil {
 			log.Fatal(err)
 		}
 		if err = os.Remove(yxBakPath); err != nil {
 			log.Fatal(err)
 		}
-		log.Info("处理替换流程完成，请通过PCS3000验证是否正确！")
+		log.Infof("处理替换流程完成，请妥善保留备份目录（%s）并通过PCS3000验证是否替换的设备配置和信号在KC521B中是否正确！\n", backupDir)
 		//w := transform.NewWriter(f, enc.NewEncoder())
 		//_, err = w.Write([]byte("冲锋陷阵22\n"))
 		//if err != nil {
