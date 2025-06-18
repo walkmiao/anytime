@@ -10,6 +10,7 @@ require (
 
 require (
 	github.com/PaesslerAG/gval v1.2.2 // indirect
+	github.com/ahmetb/govvv v0.3.0 // indirect
 	github.com/elliotchance/orderedmap/v2 v2.2.0 // indirect
 	github.com/expr-lang/expr v1.16.9 // indirect
 	github.com/frankban/quicktest v1.14.6 // indirect

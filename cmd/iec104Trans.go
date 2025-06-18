@@ -33,6 +33,7 @@ var iec104TransCmd = &cobra.Command{
 			log.Fatalf("未指定目标KC521B的是否上传选项：%v\n", err)
 		}
 		log.Printf("目前KC521B的IP：%s  名称：%s 是否重启:%v 是否上传编辑文件:%v \n", t, name, reboot, upload)
+		ftp.ParseConfig()
 		var client = ftp.FTPServer{
 			Name:   name,
 			Addr:   t,
@@ -67,10 +68,10 @@ func init() {
 
 	// Cobra supports Persistent Flags which will work for this command
 	// and all subcommands, e.g.:
-	rootCmd.PersistentFlags().StringP("ip", "i", "", "指定kc521b的IP")
-	rootCmd.PersistentFlags().StringP("name", "n", "", "指定kc521b的名称")
-	rootCmd.PersistentFlags().BoolP("reboot", "r", false, "是否对服务器进行重启")
-	rootCmd.PersistentFlags().BoolP("upload", "u", false, "是否上传编辑文件到服务器")
-	rootCmd.MarkPersistentFlagRequired("ip")
+	iec104TransCmd.PersistentFlags().StringP("ip", "i", "", "指定kc521b的IP")
+	iec104TransCmd.PersistentFlags().StringP("name", "n", "", "指定kc521b的名称")
+	iec104TransCmd.PersistentFlags().BoolP("reboot", "r", false, "是否对服务器进行重启")
+	iec104TransCmd.PersistentFlags().BoolP("upload", "u", false, "是否上传编辑文件到服务器")
+	iec104TransCmd.MarkPersistentFlagRequired("ip")
 
 }

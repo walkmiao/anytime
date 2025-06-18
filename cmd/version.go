@@ -1,11 +1,11 @@
 /*
 Copyright © 2025 NAME HERE <EMAIL ADDRESS>
-
 */
 package cmd
 
 import (
 	"fmt"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 )
@@ -21,7 +21,17 @@ Cobra is a CLI library for Go that empowers applications.
 This application is a tool to generate the needed files
 to quickly create a Cobra application.`,
 	Run: func(cmd *cobra.Command, args []string) {
-		fmt.Println("version called")
+		if info, ok := debug.ReadBuildInfo(); ok {
+			fmt.Println("Build Info:")
+			fmt.Printf("Go Version: %s\n", info.GoVersion)
+			fmt.Printf("Main Module Path: %s\n", info.Path)
+
+			// 打印构建设置
+			fmt.Println("\nBuild Settings:")
+			for _, setting := range info.Settings {
+				fmt.Printf("%s=%s\n", setting.Key, setting.Value)
+			}
+		}
 	},
 }
 

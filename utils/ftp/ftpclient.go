@@ -21,7 +21,7 @@ import (
 
 var Cfg FtpConfig
 
-func init() {
+func ParseConfig() {
 	viper.SetConfigFile("config/ftp.yaml")
 	if err := viper.ReadInConfig(); err != nil {
 		panic(fmt.Sprintf("读取ftp配置文件出错:%v", err))
