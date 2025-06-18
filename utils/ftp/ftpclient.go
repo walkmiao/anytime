@@ -46,6 +46,11 @@ type FtpConfig struct {
 	Accounts []*Account `yaml:"accounts"`
 	Kc521bs  []string   `yaml:"kc521b"`
 	*Fetch   `yaml:"fetch"`
+	*Reboot  `yaml:"reboot"`
+}
+
+type Reboot struct {
+	LineEnd string `yaml:"lineEnd"`
 }
 
 type Fetch struct {

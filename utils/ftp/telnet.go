@@ -3,6 +3,9 @@ package ftp
 import (
 	"bufio"
 	"fmt"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
+	"io"
 	"log"
 	"net"
 	"strings"
@@ -10,35 +13,43 @@ import (
 )
 
 const (
-	timeout  = 10 * time.Second
-	enterStr = "\n"
+	timeout = 10 * time.Second
 )
 
 type TelnetClient struct {
-	Ip       string
-	Port     string
-	User     string
-	Password string
-	Command  string
+	conn   net.Conn
+	reader *transform.Reader
+	writer *transform.Writer
 }
 
-func (tel *TelnetClient) Login() error {
-	conn, err := net.DialTimeout("tcp", tel.Ip+":"+tel.Port, time.Second*time.Duration(Cfg.Timeout))
+func (t *TelnetClient) Close() {
+	t.conn.Close()
+}
+
+func NewTelnetClient(host, port string) (*TelnetClient, error) {
+	address := net.JoinHostPort(host, port)
+	conn, err := net.DialTimeout("tcp", address, timeout)
 	if err != nil {
-		return fmt.Errorf("Dial Tcp端口错误:%v", err)
+		return nil, fmt.Errorf("connection error: %w", err)
 	}
-	defer conn.Close()
-	log.Printf("dial telnet成功\n")
+
+	return &TelnetClient{
+		conn:   conn,
+		reader: transform.NewReader(bufio.NewReader(conn), simplifiedchinese.GBK.NewDecoder()),
+		writer: transform.NewWriter(bufio.NewWriter(conn), simplifiedchinese.GBK.NewEncoder()),
+	}, nil
+}
+func (t *TelnetClient) LoginAndReboot() error {
 	// 登录
-	if err = telnetLogin(conn, "root", "root"); err != nil {
+	if err := t.Login("root", "root"); err != nil {
 		return fmt.Errorf("Login failed:%v\n", err)
 	}
 
 	log.Println("Login successful,  will sending reboot command...")
 
 	// 发送 reboot 命令
-	if err = sendRebootCommand(conn, false); err != nil {
-		fmt.Println("Reboot command failed:", err)
+	if err := t.sendCommand("reboot"); err != nil {
+		fmt.Printf("send reboot command failed:%v\n", err)
 		return err
 	}
 
@@ -46,93 +57,96 @@ func (tel *TelnetClient) Login() error {
 	return nil
 }
 
-func telnetLogin(conn net.Conn, username, password string) error {
-	conn.SetDeadline(time.Now().Add(timeout))
-	defer conn.SetDeadline(time.Time{})
+func (t *TelnetClient) WriteLine(data string) error {
+	if Cfg.Reboot.LineEnd == "" {
+		Cfg.Reboot.LineEnd = "\n"
+		fmt.Printf("自动设置当前换行符:%v\n", "\n")
+	}
+	if _, err := t.writer.Write([]byte(data + Cfg.Reboot.LineEnd)); err != nil {
+		return fmt.Errorf("conn write data err:%v", err)
+	}
+	return nil
+}
 
-	reader := bufio.NewReader(conn)
-	writer := bufio.NewWriter(conn)
+func (t *TelnetClient) Login(username, password string) error {
 
 	// 读取直到出现登录提示
-	_, err := readUntil(reader, "login:", "Login:", "Username:", "username:")
+	_, err := t.ReadUntil("login:", "Login:", "Username:", "username:")
 	if err != nil {
 		return fmt.Errorf("did not get username prompt: %v", err)
 	}
 
 	// 发送用户名
-	if _, err = writer.WriteString(username + enterStr); err != nil {
-		return fmt.Errorf("failed to send username: %v", err)
+
+	if err = t.WriteLine(username); err != nil {
+		return fmt.Errorf("写入用户名错误:%v", err)
 	}
-	writer.Flush()
 
 	// 读取直到出现密码提示
-	_, err = readUntil(reader, "Password:", "password:")
+	_, err = t.ReadUntil("Password:", "password:")
 	if err != nil {
 		return fmt.Errorf("did not get password prompt: %v", err)
 	}
 
 	// 发送密码
-	if _, err := writer.WriteString(password + enterStr); err != nil {
-		return fmt.Errorf("failed to send password: %v", err)
+	if err = t.WriteLine(password); err != nil {
+		return fmt.Errorf("写入用户名错误:%v", err)
 	}
-	writer.Flush()
 
 	// 检查登录是否成功（等待命令提示符）
-	_, err = readUntil(reader, "$ ", "# ", "> ", "% ")
+	_, err = t.ReadUntil("$ ", "# ", "> ", "% ")
 	if err != nil {
 		return fmt.Errorf("did not get command prompt: %v", err)
 	}
 
 	return nil
 }
-func sendRebootCommand(conn net.Conn, waitRebootMsg bool) error {
-	conn.SetDeadline(time.Now().Add(timeout))
-	defer conn.SetDeadline(time.Time{})
-
-	writer := bufio.NewWriter(conn)
-	reader := bufio.NewReader(conn)
-
-	// 发送 reboot 命令
-	if _, err := writer.WriteString("reboot" + enterStr); err != nil {
-		return fmt.Errorf("failed to send reboot command: %v", err)
+func (t *TelnetClient) sendCommand(cmd string) error {
+	// 发送命令
+	if err := t.WriteLine(cmd); err != nil {
+		return err
 	}
-	writer.Flush()
 
-	if waitRebootMsg {
-		// 等待确认消息（不同设备可能有不同响应）
-		_, err := readUntil(reader, "Rebooting", "System going down", "Restarting", "Broadcast message")
-		if err != nil {
-			return fmt.Errorf("did not get reboot confirmation: %v", err)
-		}
-		return nil
-	}
+	// 等待命令响应
+	time.Sleep(1 * time.Second) // 给设备一些时间响应
+
+	//// 检查连接是否关闭（reboot 通常会断开连接）
+	//_, err := t.reader.Peek(1)
+	//if err != nil {
+	//	// 预期中的错误，因为设备正在重启
+	//	return nil
+	//}
 
 	return nil
 }
 
-// readUntil 读取数据直到遇到任意一个匹配的字符串
-func readUntil(reader *bufio.Reader, matches ...string) (string, error) {
-	var buffer strings.Builder
+// ReadUntil 读取数据直到遇到任意一个匹配的字符串
+func (t *TelnetClient) ReadUntil(matches ...string) (string, error) {
 	endTime := time.Now().Add(timeout)
-
+	t.conn.SetDeadline(endTime)
+	defer t.conn.SetReadDeadline(time.Time{})
+	buf := make([]byte, 1024)
 	for {
-		if time.Now().After(endTime) {
-			return buffer.String(), fmt.Errorf("timeout waiting for: %v", matches)
-		}
-
-		b, err := reader.ReadByte()
+		i, err := t.reader.Read(buf)
 		if err != nil {
-			return buffer.String(), err
+			if err == io.EOF {
+				log.Printf("数据已经读完!\n")
+				return "", nil
+			}
+			return "", err
 		}
-
-		buffer.WriteByte(b)
+		response := buf[:i]
+		//line, err := t.reader.ReadBytes(Cfg.Reboot.LineEnd)
+		//if err != nil {
+		//	return "", err
+		//}
+		log.Printf("读取到的line:%s\n", string(response))
 
 		// 检查是否匹配任意目标字符串
-		current := buffer.String()
 		for _, match := range matches {
-			if strings.HasSuffix(current, match) {
-				log.Printf("匹配到当前字符串:%s\n", current) // 打印接收到的内容
-				return current, nil
+			if strings.Contains(string(response), match) {
+				log.Printf("匹配到当前字符串:%s\n", match) // 打印接收到的内容
+				return string(response), nil
 			}
 		}
 	}

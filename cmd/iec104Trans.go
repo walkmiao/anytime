@@ -47,16 +47,14 @@ var iec104TransCmd = &cobra.Command{
 		}
 		if reboot {
 			log.Printf("指定重启命令，开始登录并重启>>>>>>\n")
-			var tel ftp.TelnetClient = ftp.TelnetClient{
-				Ip:       t,
-				Port:     "23",
-				User:     "",
-				Password: "",
-				Command:  "reboot",
+			telnetClient, err := ftp.NewTelnetClient(t, "23")
+			if err != nil {
+				log.Fatalf("new telnet client err:%v\n", err)
 			}
-			if err = tel.Login(); err != nil {
-				log.Printf("执行telnet 登录失败:%v\n", err)
+			if err = telnetClient.LoginAndReboot(); err != nil {
+				log.Fatalf("执行telnet 登录失败:%v\n", err)
 			}
+			log.Printf("执行命令成功，请检查是否执行成功..,\n")
 		}
 	},
 }
