@@ -5,16 +5,17 @@ package cmd
 
 import (
 	"anytime/utils/ftp"
-	"github.com/spf13/cobra"
 	"log"
 	"strings"
+
+	"github.com/spf13/cobra"
 )
 
 // iec104TransCmd represents the iec104Trans command
 var iec104TransCmd = &cobra.Command{
 	Use:   "add104",
 	Short: "为IEC104转发添加转发IP和测点",
-	Long:  `为IEC104转发添加转发IP和测点,参数为IP,IP,设备名称`,
+	Long:  `1、对文件行包含多个空格的处理，已自动纠正`,
 	Run: func(cmd *cobra.Command, args []string) {
 		t, err := cmd.Flags().GetString("ip")
 		if err != nil {

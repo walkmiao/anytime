@@ -5,11 +5,6 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"github.com/jlaffaye/ftp"
-	"github.com/sirupsen/logrus"
-	"github.com/spf13/viper"
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/transform"
 	"io"
 	"os"
 	"path"
@@ -17,6 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jlaffaye/ftp"
+	"github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
 )
 
 var Cfg FtpConfig
@@ -398,7 +399,7 @@ func (s *FTPServer) handlePort(portPath, portBakPath string) (addPortIds []int, 
 			firstLine = false
 			continue
 		}
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		if len(results) != 18 {
 			err = fmt.Errorf("port文件第%d行内容分割长度不为18,请确认内容是否为port文件", lineCount)
 			return
@@ -433,7 +434,7 @@ func (s *FTPServer) handlePort(portPath, portBakPath string) (addPortIds []int, 
 		}
 		//已经到最后一行了，再添加3行给自研的IEC104
 		if index == count-1 {
-			results := strings.Split(line, " ")
+			results := strings.Fields(line)
 			if len(results) != 18 {
 				err = fmt.Errorf("port文件第%d行内容分割长度不为18,请确认内容是否为port文件", index+1)
 				return
@@ -498,7 +499,7 @@ func (s *FTPServer) handleDevice(devicePath, deviceBakPath string, addPortIds []
 			firstLine = false
 			continue
 		}
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		if len(results) != 9 {
 			err = fmt.Errorf("device文件第%d行内容分割长度不为9", lineCount)
 			return
@@ -517,7 +518,7 @@ func (s *FTPServer) handleDevice(devicePath, deviceBakPath string, addPortIds []
 	for index, line := range tempLines {
 		//处理第一行
 		if index == 0 {
-			results := strings.Split(line, " ")
+			results := strings.Fields(line)
 			if len(results) != 4 {
 				err = fmt.Errorf("device文件第一行应为4部分")
 				return
@@ -539,7 +540,7 @@ func (s *FTPServer) handleDevice(devicePath, deviceBakPath string, addPortIds []
 
 		//处理新增行
 		if index == lineCount-1 {
-			results := strings.Split(line, " ")
+			results := strings.Fields(line)
 			if len(results) != 9 {
 				err = fmt.Errorf("device文件其他行应为9部分")
 				return
@@ -611,7 +612,7 @@ func (s *FTPServer) handleTrn(name, trnyxPath, trnBakPath string, deviceIds []in
 			firstLine = false
 			continue
 		}
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		id, err2 := strconv.Atoi(results[0])
 		if err2 != nil {
 			return fmt.Errorf("转换%s文件内容数字出错:%v", name, err2)
@@ -629,7 +630,7 @@ func (s *FTPServer) handleTrn(name, trnyxPath, trnBakPath string, deviceIds []in
 	for index, line := range tempLines {
 		//处理第一行
 		if index == 0 {
-			results := strings.Split(line, " ")
+			results := strings.Fields(line)
 			if len(results) != 1 {
 				err = fmt.Errorf("device文件第一行应为1部分")
 				return
@@ -656,7 +657,7 @@ func (s *FTPServer) handleTrn(name, trnyxPath, trnBakPath string, deviceIds []in
 			var line2s = make([]string, 0, 10)
 			var line3s = make([]string, 0, 10)
 			for _, needLine := range needLines {
-				results := strings.Split(needLine, " ")
+				results := strings.Fields(needLine)
 				line1s = append(line1s, strings.Join(append([]string{strconv.Itoa(deviceIds[0])}, results[1:]...), " "))
 				line2s = append(line2s, strings.Join(append([]string{strconv.Itoa(deviceIds[1])}, results[1:]...), " "))
 				line3s = append(line3s, strings.Join(append([]string{strconv.Itoa(deviceIds[2])}, results[1:]...), " "))
