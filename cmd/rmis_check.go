@@ -5,16 +5,15 @@ package cmd
 
 import (
 	"anytime/consts"
-	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/PaesslerAG/gval"
 	"github.com/expr-lang/expr"
+	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/tealeg/xlsx/v3"
 	"io"
 	"log"
-	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -56,9 +55,7 @@ var rmisCheckCmd = &cobra.Command{
 			}
 		}
 		log.Printf("同步本地规则成功,共%d条规则！\n", len(Expressions))
-		h := slog.NewTextHandler(os.Stdout, nil)
-		h.Enabled(context.Background(), slog.LevelDebug)
-		logger := slog.New(h)
+		logger := logrus.New()
 		if len(Expressions) <= 0 {
 			logger.Error("暂时还未录入规则,即将退出...")
 			return

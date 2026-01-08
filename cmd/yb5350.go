@@ -6,11 +6,6 @@ package cmd
 import (
 	"bufio"
 	"fmt"
-	cp "github.com/otiai10/copy"
-	"github.com/spf13/cobra"
-	"github.com/thep0y/go-logger/log"
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/transform"
 	"io"
 	"os"
 	"path"
@@ -18,6 +13,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	cp "github.com/otiai10/copy"
+	"github.com/spf13/cobra"
+	"github.com/thep0y/go-logger/log"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/transform"
 )
 
 type ParseType uint
@@ -331,13 +332,14 @@ func handleBlock(blockPath string, blockBakPath string, ids []int) error {
 	firstLine := true
 	tempLines := make([]string, 0, 10)
 	lineCount := 0
-	find := &Find{}
-	curId := 0 //当前正在处理的设备
-start:
+	var m = make(map[int]int)
+	for _, id := range ids {
+		m[id] = 1
+	}
+
 	for scan.Scan() {
 		lineCount += 1
 		if firstLine {
-
 			firstLine = false
 			continue
 		}
@@ -351,32 +353,21 @@ start:
 		if err != nil {
 			return fmt.Errorf("处理第%d行内容的设备id发生错误:%v", lineCount, err)
 		}
-		//新一轮开始，处理上一轮
-		if curId != 0 && devId != curId {
-			if find.Found && find.DevID > 0 {
+		//匹配上了
+		if count, ok := m[devId]; ok {
+			//只能复制一次，再次碰到后就不复制了
+			if count >= 1 {
 				for _, block := range blocks {
 					temp := block
-					temp.DevId = uint(find.DevID)
+					temp.DevId = uint(devId)
 					tempLines = append(tempLines, temp.LineFormat())
 				}
-				find.Rest()
-				curId = 0
+				m[devId]--
 			}
-		}
-		for _, id := range ids {
-			if devId == id {
-				//还是上一轮的
-				find.Found = true
-				find.DevID = devId
-				curId = find.DevID
-				find.Count += 1
-				goto start
-			}
-
+			continue
 		}
 		tempLines = append(tempLines, line)
 	}
-
 	writeLines := make([]string, 0, len(tempLines)+1)
 	writeLines = append(writeLines, fmt.Sprintf("%d", len(tempLines)))
 	writeLines = append(writeLines, tempLines...)
@@ -388,7 +379,6 @@ start:
 	}
 	return nil
 }
-
 func handleDevice(devPath, devBakPath string, ids []int) error {
 	//读取文件，创建文件修改，删除旧文件
 	if err := os.Rename(devPath, devBakPath); err != nil {
@@ -420,7 +410,7 @@ start:
 		}
 		results := strings.Split(line, " ")
 		if len(results) != 9 {
-			return fmt.Errorf("yc文件第%d行内容分割长度不为9", lineCount)
+			return fmt.Errorf("device文件第%d行内容分割长度不为9", lineCount)
 		}
 		devIdStr := results[0]
 		devId, err := strconv.Atoi(devIdStr)
@@ -440,7 +430,7 @@ start:
 	for _, line := range tempLines {
 		_, err = w.Write([]byte(line + "\n"))
 		if err != nil {
-			return fmt.Errorf("写入yc文件发生错误:%v", err)
+			return fmt.Errorf("写入device文件发生错误:%v", err)
 		}
 	}
 	return nil
@@ -458,7 +448,7 @@ func handleYc(ycPath, ycBakPath string, ids []int) error {
 	defer newF.Close()
 	oldF, err := os.Open(ycBakPath)
 	if err != nil {
-		log.Fatalf("打开device文件:%s 失败：%v\n", ycPath, err)
+		log.Fatalf("打开yc文件:%s 失败：%v\n", ycPath, err)
 	}
 	defer oldF.Close()
 	rd := transform.NewReader(oldF, enc.NewDecoder())
@@ -511,7 +501,7 @@ start:
 	for _, line := range tempLines {
 		_, err = w.Write([]byte(line + "\n"))
 		if err != nil {
-			return fmt.Errorf("写入device文件发生错误:%v", err)
+			return fmt.Errorf("写入yc文件发生错误:%v", err)
 		}
 	}
 	return nil
