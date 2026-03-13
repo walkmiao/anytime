@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	updateMetricNameURI = "/dcim/common/updateMetricName"
+	updateMetricNameURI = "/dcim/dataInitialize/updateMetricName"
 )
 
 var (

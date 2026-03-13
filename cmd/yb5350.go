@@ -208,6 +208,14 @@ var yxs = []string{
 	"8903 0", "0 0", "65535 65535",
 }
 
+var ycs_pm4500 = []string{
+	"3205 1", "3241 1", "3221 1", "3059 100", "3075 100", "3067 100", "3083 10000", "3109 100", "2999 100",
+	"3001 100", "3003 100", "3019 10", "3021 10", "3023 10", "3027 10", "3029 10", "3031 10",
+}
+var yxs_pm4500 = []string{
+	"8904 0", "0 0", "65535 65535",
+}
+
 func (line BlockLine) LineFormat() string {
 	l := fmt.Sprintf("%d %d %d %d %d %d %d %d %d %d %d %s",
 		line.DevId, line.FuncCode, line.StartAddr, line.Length, line.ParseType, line.ResponseTime,
@@ -238,6 +246,10 @@ var yb5350Cmd = &cobra.Command{
 		if err != nil {
 			log.Fatalf("获取需要替换的设备ID组错误:%v\n", err)
 		}
+		category, err := cmd.Flags().GetString("category")
+		if err != nil {
+			log.Fatalf("获取需要替换的表计类型错误:%v\n", err)
+		}
 		dir := filepath.Dir(directory)
 		base := filepath.Base(directory) + "-bak-" + time.Now().Format("20060102-150405")
 		backupDir := path.Join(dir, base)
@@ -250,7 +262,7 @@ var yb5350Cmd = &cobra.Command{
 		//1.先找到block文件，更新block的内容
 		blockPath := path.Join(directory, "block")
 		blockBakPath := path.Join(directory, "block.bak")
-		if err = handleBlock(blockPath, blockBakPath, ids); err != nil {
+		if err = handleBlock(blockPath, blockBakPath, ids, category); err != nil {
 			log.Fatalf("处理block文件发生错误", err)
 		}
 		//重命名临时文件，删除旧文件
@@ -272,7 +284,7 @@ var yb5350Cmd = &cobra.Command{
 		log.Infof("3.开始处理目录（%s）中的YC文件!\n", directory)
 		ycPath := path.Join(directory, "yc")
 		ycBakPath := path.Join(directory, "yc.bak")
-		if err = handleYc(ycPath, ycBakPath, ids); err != nil {
+		if err = handleYc(ycPath, ycBakPath, ids, category); err != nil {
 			log.Fatal(err)
 		}
 		if err = os.Remove(ycBakPath); err != nil {
@@ -282,7 +294,7 @@ var yb5350Cmd = &cobra.Command{
 		log.Infof("4.开始处理目录（%s）中的YX文件!\n", directory)
 		yxPath := path.Join(directory, "yx")
 		yxBakPath := path.Join(directory, "yx.bak")
-		if err = handleYx(yxPath, yxBakPath, ids); err != nil {
+		if err = handleYx(yxPath, yxBakPath, ids, category); err != nil {
 			log.Fatal(err)
 		}
 		if err = os.Remove(yxBakPath); err != nil {
@@ -312,7 +324,7 @@ func (find *Find) Rest() {
 	find.DevID = 0
 }
 
-func handleBlock(blockPath string, blockBakPath string, ids []int) error {
+func handleBlock(blockPath string, blockBakPath string, ids []int, category string) error {
 	//读取文件，创建文件修改，删除旧文件
 	if err := os.Rename(blockPath, blockBakPath); err != nil {
 		return fmt.Errorf("重命名文件[%s]错误:%v", blockBakPath, err)
@@ -360,6 +372,11 @@ func handleBlock(blockPath string, blockBakPath string, ids []int) error {
 				for _, block := range blocks {
 					temp := block
 					temp.DevId = uint(devId)
+
+					if category == "pm4500" {
+						temp.StartAddr = block.StartAddr + 1
+					}
+
 					tempLines = append(tempLines, temp.LineFormat())
 				}
 				m[devId]--
@@ -436,7 +453,7 @@ start:
 	return nil
 }
 
-func handleYc(ycPath, ycBakPath string, ids []int) error {
+func handleYc(ycPath, ycBakPath string, ids []int, category string) error {
 	//读取文件，创建文件修改，删除旧文件
 	if err := os.Rename(ycPath, ycBakPath); err != nil {
 		return fmt.Errorf("重命名文件[%s]错误:%v", ycBakPath, err)
@@ -487,6 +504,9 @@ start:
 				find.DevID = id
 				find.Count += 1
 				needReplace := ycs[find.Count-1]
+				if category == "pm4500" {
+					needReplace = ycs_pm4500[find.Count-1]
+				}
 				rs := strings.Split(needReplace, " ")
 				results[3] = rs[0]
 				results[4] = rs[1]
@@ -507,7 +527,7 @@ start:
 	return nil
 }
 
-func handleYx(yxPath, yxBakPath string, ids []int) error {
+func handleYx(yxPath, yxBakPath string, ids []int, category string) error {
 	//读取文件，创建文件修改，删除旧文件
 	if err := os.Rename(yxPath, yxBakPath); err != nil {
 		return fmt.Errorf("重命名文件[%s]错误:%v", yxBakPath, err)
@@ -558,6 +578,9 @@ start:
 				find.DevID = id
 				find.Count += 1
 				needReplace := yxs[find.Count-1]
+				if category == "pm4500" {
+					needReplace = yxs_pm4500[find.Count-1]
+				}
 				rs := strings.Split(needReplace, " ")
 				results[2] = rs[0]
 				results[3] = rs[1]
@@ -586,6 +609,7 @@ func init() {
 	// and all subcommands, e.g.:
 	yb5350Cmd.PersistentFlags().StringP("target", "t", "", "指定kc521b的配置文件夹路径，需要先从服务器上下载")
 	yb5350Cmd.Flags().IntSliceP("ids", "i", []int{}, "需要指定替换为PM5350表计的设备ID")
+	yb5350Cmd.Flags().StringP("category", "c", "yb5350", "指定替换的表计类型，默认yb5350,支持yb5350,pm4500表计")
 	yb5350Cmd.MarkPersistentFlagRequired("target")
 	yb5350Cmd.MarkFlagRequired("ids")
 	// Cobra supports local flags which will only run when this command
