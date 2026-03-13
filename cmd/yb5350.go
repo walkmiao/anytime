@@ -242,14 +242,17 @@ var yb5350Cmd = &cobra.Command{
 		if err != nil {
 			log.Fatalf("获取目标目录失败:%v\n", directory)
 		}
+		log.Infof("目标目录:%s\n", directory)
 		ids, err := cmd.Flags().GetIntSlice("ids")
 		if err != nil {
 			log.Fatalf("获取需要替换的设备ID组错误:%v\n", err)
 		}
+		log.Infof("需要替换的设备ID组:%v\n", ids)
 		category, err := cmd.Flags().GetString("category")
 		if err != nil {
 			log.Fatalf("获取需要替换的表计类型错误:%v\n", err)
 		}
+		log.Infof("当前表计类型:%s\n", category)
 		dir := filepath.Dir(directory)
 		base := filepath.Base(directory) + "-bak-" + time.Now().Format("20060102-150405")
 		backupDir := path.Join(dir, base)
@@ -263,7 +266,7 @@ var yb5350Cmd = &cobra.Command{
 		blockPath := path.Join(directory, "block")
 		blockBakPath := path.Join(directory, "block.bak")
 		if err = handleBlock(blockPath, blockBakPath, ids, category); err != nil {
-			log.Fatalf("处理block文件发生错误", err)
+			log.Fatalf("处理block文件发生错误:%v\n", err)
 		}
 		//重命名临时文件，删除旧文件
 		if err = os.Remove(blockBakPath); err != nil {
@@ -356,7 +359,7 @@ func handleBlock(blockPath string, blockBakPath string, ids []int, category stri
 			continue
 		}
 		line := scan.Text()
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		if len(results) != 23 {
 			return fmt.Errorf("line内容不符合要求:%s", line)
 		}
@@ -425,7 +428,7 @@ start:
 			firstLine = false
 			continue
 		}
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		if len(results) != 9 {
 			return fmt.Errorf("device文件第%d行内容分割长度不为9", lineCount)
 		}
@@ -484,7 +487,7 @@ start:
 			firstLine = false
 			continue
 		}
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		if len(results) != 15 {
 			return fmt.Errorf("yc文件第%d行内容分割长度不为15", lineCount)
 		}
@@ -507,7 +510,7 @@ start:
 				if category == "pm4500" {
 					needReplace = ycs_pm4500[find.Count-1]
 				}
-				rs := strings.Split(needReplace, " ")
+				rs := strings.Fields(needReplace)
 				results[3] = rs[0]
 				results[4] = rs[1]
 				tempLines = append(tempLines, strings.Join(results, " "))
@@ -558,7 +561,7 @@ start:
 			firstLine = false
 			continue
 		}
-		results := strings.Split(line, " ")
+		results := strings.Fields(line)
 		if len(results) != 13 {
 			return fmt.Errorf("yx文件第%d行内容分割长度不为13", lineCount)
 		}
@@ -581,7 +584,7 @@ start:
 				if category == "pm4500" {
 					needReplace = yxs_pm4500[find.Count-1]
 				}
-				rs := strings.Split(needReplace, " ")
+				rs := strings.Fields(needReplace)
 				results[2] = rs[0]
 				results[3] = rs[1]
 				tempLines = append(tempLines, strings.Join(results, " "))
@@ -610,8 +613,12 @@ func init() {
 	yb5350Cmd.PersistentFlags().StringP("target", "t", "", "指定kc521b的配置文件夹路径，需要先从服务器上下载")
 	yb5350Cmd.Flags().IntSliceP("ids", "i", []int{}, "需要指定替换为PM5350表计的设备ID")
 	yb5350Cmd.Flags().StringP("category", "c", "yb5350", "指定替换的表计类型，默认yb5350,支持yb5350,pm4500表计")
-	yb5350Cmd.MarkPersistentFlagRequired("target")
-	yb5350Cmd.MarkFlagRequired("ids")
+	if err := yb5350Cmd.MarkPersistentFlagRequired("target"); err != nil {
+		log.Errorf("设置target为永久flag失败:%v\n", err)
+	}
+	if err := yb5350Cmd.MarkFlagRequired("ids"); err != nil {
+		log.Errorf("设置ids为需要flag失败:%v\n", err)
+	}
 	// Cobra supports local flags which will only run when this command
 	// is called directly, e.g.:
 	// yb5350Cmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
