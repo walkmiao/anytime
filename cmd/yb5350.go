@@ -360,7 +360,7 @@ func handleBlock(blockPath string, blockBakPath string, ids []int, category stri
 		}
 		line := scan.Text()
 		results := strings.Fields(line)
-		if len(results) != 23 {
+		if len(results) > 0 && len(results) != 23 {
 			return fmt.Errorf("line内容不符合要求:%s", line)
 		}
 		devIdStr := results[0]
@@ -429,7 +429,10 @@ start:
 			continue
 		}
 		results := strings.Fields(line)
-		if len(results) != 9 {
+		if len(results) == 0 {
+			continue
+		}
+		if len(results) > 0 && len(results) != 9 {
 			return fmt.Errorf("device文件第%d行内容分割长度不为9", lineCount)
 		}
 		devIdStr := results[0]
@@ -488,7 +491,7 @@ start:
 			continue
 		}
 		results := strings.Fields(line)
-		if len(results) != 15 {
+		if len(results) > 0 && len(results) != 15 {
 			return fmt.Errorf("yc文件第%d行内容分割长度不为15", lineCount)
 		}
 		devIdStr := results[1]
@@ -511,6 +514,9 @@ start:
 					needReplace = ycs_pm4500[find.Count-1]
 				}
 				rs := strings.Fields(needReplace)
+				if len(rs) < 2 {
+					log.Errorf("分割字符串[%s]长度小于2", needReplace)
+				}
 				results[3] = rs[0]
 				results[4] = rs[1]
 				tempLines = append(tempLines, strings.Join(results, " "))
@@ -562,7 +568,7 @@ start:
 			continue
 		}
 		results := strings.Fields(line)
-		if len(results) != 13 {
+		if len(results) > 0 && len(results) != 13 {
 			return fmt.Errorf("yx文件第%d行内容分割长度不为13", lineCount)
 		}
 		devIdStr := results[1]
