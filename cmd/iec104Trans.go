@@ -48,20 +48,23 @@ var iec104TransCmd = &cobra.Command{
 		}
 		if reboot {
 			log.Printf("指定重启命令，开始登录并重启>>>>>>\n")
-			telnetClient, err := ftp.NewTelnetClient(t, "23")
+			telnetClient, err := ftp.NewTelnetClient(t, ftp.DefaultTelnetPort())
 			if err != nil {
 				log.Fatalf("new telnet client err:%v\n", err)
 			}
-			if err = telnetClient.LoginAndReboot(); err != nil {
+			if err = telnetClient.Login("root", "root"); err != nil {
 				log.Fatalf("执行telnet 登录失败:%v\n", err)
 			}
-			log.Printf("执行命令成功，请检查是否执行成功..,\n")
+			if err = telnetClient.Reboot(); err != nil {
+				log.Fatalf("重启设备失败:%v\n", err)
+			}
+
 		}
 	},
 }
 
 func init() {
-	rootCmd.AddCommand(iec104TransCmd)
+	kc521bCmd.AddCommand(iec104TransCmd)
 
 	// Here you will define your flags and configuration settings.
 

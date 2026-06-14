@@ -1,0 +1,2014 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>密码管理后台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f7ff;
+      --surface: rgba(255, 255, 255, 0.72);
+      --surface-strong: rgba(255, 255, 255, 0.86);
+      --surface-soft: rgba(255, 255, 255, 0.58);
+      --line: rgba(126, 147, 191, 0.18);
+      --line-strong: rgba(131, 156, 236, 0.32);
+      --text: #1c2434;
+      --muted: #69758d;
+      --primary: #8ea8ff;
+      --primary-strong: #d2c8ff;
+      --danger: #ff95b9;
+      --success: #5fc89e;
+      --glow-cyan: rgba(173, 240, 255, 0.22);
+      --glow-violet: rgba(214, 196, 255, 0.26);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background:
+        radial-gradient(circle at 12% 12%, rgba(195, 227, 255, 0.38), transparent 16%),
+        radial-gradient(circle at 86% 10%, rgba(219, 204, 255, 0.3), transparent 14%),
+        radial-gradient(circle at 50% 88%, rgba(180, 246, 234, 0.08), transparent 18%),
+        linear-gradient(180deg, #f8fbff 0%, #eef3fb 100%);
+      color: var(--text);
+      position: relative;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(132, 151, 187, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(132, 151, 187, 0.045) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.03));
+    }
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 16% 18%, rgba(186, 230, 255, 0.08), transparent 22%),
+        radial-gradient(circle at 84% 16%, rgba(221, 203, 255, 0.07), transparent 20%),
+        radial-gradient(circle at 50% 92%, rgba(184, 247, 236, 0.04), transparent 18%);
+      filter: blur(12px);
+      opacity: 0.45;
+    }
+    .wrap {
+      max-width: 1540px;
+      margin: 0 auto;
+      padding: 24px;
+      position: relative;
+      z-index: 1;
+    }
+    .header {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      padding: 18px 20px;
+      border: 1px solid rgba(151, 168, 211, 0.16);
+      border-radius: 34px;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(203, 229, 255, 0.28), transparent 22%),
+        radial-gradient(circle at 88% 0%, rgba(224, 209, 255, 0.24), transparent 20%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0.46));
+      box-shadow:
+        0 12px 28px rgba(116, 134, 170, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(18px) saturate(132%);
+      -webkit-backdrop-filter: blur(18px) saturate(132%);
+      position: relative;
+      overflow: hidden;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      position: relative;
+      z-index: 1;
+    }
+    .clock {
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(147, 170, 225, 0.22);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(244, 247, 255, 0.54));
+      color: #2a3550;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0;
+      white-space: nowrap;
+      backdrop-filter: blur(14px) saturate(124%);
+      -webkit-backdrop-filter: blur(14px) saturate(124%);
+      box-shadow:
+        0 8px 16px rgba(112, 129, 164, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    }
+    .clock-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(147, 170, 225, 0.18);
+      background: rgba(255, 255, 255, 0.48);
+      color: #5f6e86;
+      font-size: 12px;
+      line-height: 1;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    }
+    .title h1 {
+      margin: 0;
+      font-size: 30px;
+      letter-spacing: 0.2px;
+      font-weight: 700;
+      text-shadow: 0 0 18px rgba(150, 173, 255, 0.16);
+    }
+    .title p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      line-height: 1.5;
+      text-shadow: 0 0 12px rgba(255, 255, 255, 0.18);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 18px;
+      padding: 16px;
+      border-radius: 40px;
+      border: 1px solid rgba(153, 171, 214, 0.18);
+      background:
+        radial-gradient(circle at 18% 12%, rgba(185, 225, 255, 0.34), transparent 22%),
+        radial-gradient(circle at 82% 8%, rgba(219, 206, 255, 0.28), transparent 18%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(248, 250, 255, 0.52));
+      box-shadow:
+        0 24px 70px rgba(117, 135, 170, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.76);
+      align-items: start;
+      position: relative;
+    }
+    .card {
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 18% 8%, rgba(188, 224, 255, 0.3), transparent 24%),
+        radial-gradient(circle at 82% 0%, rgba(218, 202, 255, 0.24), transparent 20%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(250, 252, 255, 0.68));
+      border: 1px solid rgba(154, 171, 214, 0.18);
+      border-radius: 34px;
+      padding: 18px;
+      box-shadow:
+        0 12px 24px rgba(114, 132, 167, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.76);
+      backdrop-filter: blur(24px) saturate(140%);
+      -webkit-backdrop-filter: blur(24px) saturate(140%);
+    }
+    .grid > .card:first-child {
+      position: sticky;
+      top: 18px;
+      max-height: calc(100vh - 36px);
+      overflow: auto;
+    }
+    .grid > .card:first-child::-webkit-scrollbar {
+      width: 8px;
+    }
+    .grid > .card:first-child::-webkit-scrollbar-thumb {
+      background: rgba(151, 173, 221, 0.3);
+      border-radius: 999px;
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,0.5);
+    }
+    .grid > .card:last-child {
+      padding: 18px 18px 16px;
+      background:
+        radial-gradient(circle at 18% 6%, rgba(187, 230, 255, 0.18), transparent 18%),
+        radial-gradient(circle at 88% 8%, rgba(211, 196, 255, 0.16), transparent 16%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.76), rgba(247, 250, 255, 0.64));
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 17px;
+      letter-spacing: 0.2px;
+      color: #25314a;
+      text-shadow: 0 0 10px rgba(173, 197, 255, 0.1);
+    }
+    .row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .field {
+      flex: 1 1 160px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    label {
+      font-size: 13px;
+      color: #61708a;
+    }
+    input, select {
+      width: 100%;
+      border: 1px solid rgba(142, 161, 205, 0.22);
+      border-radius: 20px;
+      padding: 12px 13px;
+      font-size: 14px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(244, 248, 255, 0.62));
+      color: var(--text);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.82),
+        0 1px 0 rgba(255, 255, 255, 0.26);
+    }
+    input:focus, select:focus {
+      outline: 2px solid rgba(142, 168, 255, 0.2);
+      border-color: var(--primary);
+      box-shadow:
+        0 0 0 4px rgba(142, 168, 255, 0.14),
+        inset 0 1px 0 rgba(255, 255, 255, 0.84);
+    }
+    .btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(226, 233, 255, 0.98) 100%);
+      color: #2a3550;
+      font-weight: 600;
+      border: 1px solid rgba(164, 181, 230, 0.28);
+      box-shadow:
+        0 10px 20px rgba(112, 129, 164, 0.12),
+        inset 0 1px 0 rgba(255,255,255,0.72);
+    }
+    .btn.secondary {
+      background: linear-gradient(180deg, rgba(170, 201, 255, 0.88) 0%, rgba(211, 198, 255, 0.94) 100%);
+      color: #24314b;
+      box-shadow:
+        0 10px 20px rgba(112, 129, 164, 0.12),
+        inset 0 1px 0 rgba(255,255,255,0.72);
+    }
+    .btn.danger {
+      background: linear-gradient(180deg, rgba(255, 212, 225, 0.92) 0%, rgba(255, 174, 202, 0.96) 100%);
+      color: #5d2439;
+    }
+    .btn.ghost {
+      background: rgba(255, 255, 255, 0.42);
+      color: #445069;
+      border: 1px solid rgba(166, 183, 224, 0.22);
+      box-shadow:
+        0 8px 16px rgba(112, 129, 164, 0.08),
+        inset 0 1px 0 rgba(255,255,255,0.7);
+    }
+    .btn + .btn { margin-left: 8px; }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: transparent;
+      color: var(--text);
+    }
+    th, td {
+      border-bottom: 1px solid rgba(148, 164, 214, 0.14);
+      padding: 10px 8px;
+      text-align: left;
+      font-size: 14px;
+      vertical-align: middle;
+    }
+    .pwd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      letter-spacing: 0;
+    }
+    th {
+      background: rgba(246, 249, 255, 0.92);
+      color: #27324b;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      backdrop-filter: blur(10px);
+    }
+    .status {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #62718b;
+      min-height: 20px;
+      line-height: 1.45;
+    }
+    .stat {
+      display: flex;
+      gap: 12px;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .stat .mini {
+      flex: 1 1 0;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(247, 250, 255, 0.58));
+      border: 1px solid rgba(153, 171, 214, 0.14);
+      border-radius: 24px;
+      padding: 14px 18px;
+      min-height: 78px;
+      box-shadow:
+        0 10px 18px rgba(116, 134, 170, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.76);
+      backdrop-filter: blur(14px) saturate(124%);
+      -webkit-backdrop-filter: blur(14px) saturate(124%);
+    }
+    .page-overview {
+      margin-bottom: 16px;
+    }
+    .page-overview .mini {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .page-overview .mini:first-child {
+      flex: 0 0 280px;
+    }
+    .page-overview .mini:last-child {
+      flex: 1 1 auto;
+      background:
+        radial-gradient(circle at 10% 0%, rgba(185, 225, 255, 0.18), transparent 18%),
+        radial-gradient(circle at 90% 0%, rgba(221, 207, 255, 0.14), transparent 16%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(247, 250, 255, 0.66));
+      border: 1px solid rgba(153, 171, 214, 0.18);
+      box-shadow:
+        0 12px 22px rgba(116, 134, 170, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.82);
+    }
+    .mini .num {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.1;
+      color: #27324b;
+    }
+    .mini .lab {
+      color: #73809b;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    .mini .ratio {
+      color: #62718b;
+      font-size: 12px;
+      margin-top: 6px;
+      line-height: 1.35;
+    }
+    .page-overview .mini .num {
+      font-size: 26px;
+    }
+    .page-overview .mini:first-child {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+    }
+    .holo-time {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 4px;
+      text-align: right;
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(142, 168, 255, 0.22);
+      background:
+        linear-gradient(90deg, rgba(184, 224, 255, 0.2), rgba(220, 208, 255, 0.22)),
+        rgba(255, 255, 255, 0.72);
+      color: #254066;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: 0.2px;
+      font-variant-numeric: tabular-nums;
+      box-shadow:
+        0 10px 22px rgba(116, 134, 170, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.82),
+        0 0 22px rgba(185, 225, 255, 0.14);
+    }
+    .holo-time .time-line {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: 0.2px;
+      font-variant-numeric: tabular-nums;
+      color: #254066;
+    }
+    .holo-time .op-line {
+      font-size: 12px;
+      line-height: 1.1;
+      color: #6b7b94;
+      letter-spacing: 0;
+      white-space: nowrap;
+    }
+    .page-overview .mini .lab {
+      text-transform: none;
+    }
+    .section-bar {
+      border: 1px solid rgba(153, 171, 214, 0.16);
+      border-radius: 30px;
+      padding: 16px;
+      background:
+        radial-gradient(circle at 10% 0%, rgba(185, 225, 255, 0.24), transparent 22%),
+        radial-gradient(circle at 90% 0%, rgba(221, 207, 255, 0.2), transparent 20%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(247, 250, 255, 0.58));
+      margin-bottom: 10px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.82),
+        0 8px 22px rgba(116, 134, 170, 0.08);
+      backdrop-filter: blur(16px) saturate(124%);
+      -webkit-backdrop-filter: blur(16px) saturate(124%);
+    }
+    .section-bar h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      color: #25314a;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(30, 41, 63, 0.16);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .modal {
+      width: min(760px, 100%);
+      max-height: 80vh;
+      overflow: auto;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(181, 223, 255, 0.16), transparent 28%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(247, 250, 255, 0.82));
+      border-radius: 30px;
+      border: 1px solid rgba(153, 171, 214, 0.2);
+      box-shadow:
+        0 22px 60px rgba(102, 122, 158, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(22px) saturate(150%);
+      -webkit-backdrop-filter: blur(22px) saturate(150%);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px;
+      border-bottom: 1px solid rgba(148, 164, 214, 0.18);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.16));
+    }
+    .modal-head h3 {
+      margin: 0;
+      font-size: 18px;
+      color: #25314a;
+      text-shadow: 0 0 12px rgba(173, 197, 255, 0.08);
+    }
+    .modal-body {
+      padding: 16px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.6;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      color: #3a455c;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    }
+    .readonly {
+      background: rgba(241, 245, 252, 0.92) !important;
+      color: #9aa7bd !important;
+      cursor: not-allowed;
+    }
+    .table-shell {
+      position: relative;
+      border: 1px solid rgba(153, 171, 214, 0.18);
+      border-radius: 30px;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(181, 223, 255, 0.15), transparent 36%),
+        rgba(255, 255, 255, 0.68);
+      box-shadow:
+        0 14px 30px rgba(111, 129, 161, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(16px) saturate(124%);
+      -webkit-backdrop-filter: blur(16px) saturate(124%);
+    }
+    .table-shell table {
+      border: 0;
+      position: relative;
+      z-index: 1;
+    }
+    .timeline-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 420px;
+      overflow: auto;
+      padding-right: 2px;
+    }
+    .timeline-item {
+      position: relative;
+      padding: 14px 16px 14px 18px;
+      border: 1px solid rgba(153, 171, 214, 0.18);
+      border-radius: 26px;
+      background:
+        radial-gradient(circle at 10% 0%, rgba(185, 225, 255, 0.18), transparent 20%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(247, 250, 255, 0.68));
+      box-shadow:
+        0 8px 18px rgba(111, 129, 161, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(16px) saturate(124%);
+      -webkit-backdrop-filter: blur(16px) saturate(124%);
+    }
+    .timeline-item::before {
+      content: '';
+      position: absolute;
+      left: 10px;
+      top: 18px;
+      bottom: 18px;
+      width: 2px;
+      background: linear-gradient(180deg, rgba(181, 223, 255, 0.95), rgba(214, 196, 255, 0.24));
+    }
+    .timeline-dot {
+      position: absolute;
+      left: 4px;
+      top: 18px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #b8e3ff, #d7c9ff);
+      border: 3px solid rgba(255, 255, 255, 0.82);
+      box-shadow: 0 0 0 1px rgba(177, 198, 237, 0.4);
+    }
+    .timeline-head {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      align-items: center;
+      margin-left: 18px;
+    }
+    .timeline-title {
+      font-weight: 700;
+      color: #243149;
+    }
+    .timeline-meta {
+      color: #73809b;
+      font-size: 12px;
+    }
+    .timeline-body {
+      margin-top: 12px;
+      margin-left: 18px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 16px;
+    }
+    .timeline-field {
+      min-width: 0;
+    }
+    .timeline-label {
+      color: #73809b;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .timeline-value {
+      color: #2f3b52;
+      font-size: 14px;
+      word-break: break-word;
+    }
+    .timeline-actions {
+      margin-top: 12px;
+      margin-left: 18px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .history-panel {
+      display: none;
+      margin-top: 14px;
+      padding: 16px;
+      border: 1px solid rgba(153, 171, 214, 0.16);
+      border-radius: 26px;
+      background:
+        radial-gradient(circle at 14% 0%, rgba(185, 225, 255, 0.18), transparent 18%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(247, 250, 255, 0.64));
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.8),
+        0 8px 18px rgba(111, 129, 161, 0.08);
+      backdrop-filter: blur(16px) saturate(124%);
+      -webkit-backdrop-filter: blur(16px) saturate(124%);
+    }
+    .history-panel.active {
+      display: block;
+    }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(185, 228, 255, 0.22);
+      color: #30415e;
+      font-size: 12px;
+      line-height: 1;
+      border: 1px solid rgba(153, 171, 214, 0.18);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    }
+    .tag.online {
+      background: rgba(107, 216, 160, 0.18);
+      color: #2c7a59;
+      border: 1px solid rgba(107, 216, 160, 0.22);
+    }
+    .tag.offline {
+      background: rgba(255, 182, 205, 0.2);
+      color: #b04b73;
+      border: 1px solid rgba(255, 182, 205, 0.24);
+    }
+    .muted-box {
+      border: 1px dashed rgba(153, 171, 214, 0.24);
+      border-radius: 20px;
+      padding: 12px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.58), rgba(247, 250, 255, 0.42));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+    }
+    .section-bar h2, .card h2 {
+      color: #25314a;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.01);
+    }
+    .btn:active {
+      transform: translateY(0);
+    }
+    .table-shell tbody tr:hover {
+      background: rgba(185, 225, 255, 0.22);
+      box-shadow: inset 0 0 0 1px rgba(187, 216, 255, 0.1);
+    }
+    input::placeholder {
+      color: #8a96ad;
+    }
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+      .grid > .card:first-child {
+        position: static;
+        max-height: none;
+        overflow: visible;
+      }
+      .stat {
+        flex-direction: column;
+      }
+      .page-overview .mini:first-child {
+        flex: 1 1 auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="title">
+        <h1>设备与密码管理</h1>
+        <p>支持手动添加设备、Excel 导入导出、批量改密和历史回滚。</p>
+      </div>
+      <div class="header-right">
+        <div class="clock-label">当前时间</div>
+        <div class="clock" id="clockNow">--</div>
+      </div>
+    </div>
+
+    <div class="stat page-overview">
+      <div class="mini">
+        <div class="lab">设备总数</div>
+        <div class="num" id="deviceCount">0</div>
+        <div class="ratio" id="deviceOnlineRatio">在线 0 / 总数 0</div>
+      </div>
+      <div class="mini">
+        <div class="lab">最后批量执行时间</div>
+        <div class="holo-time">
+          <div class="time-line" id="lastBatchTime">--</div>
+          <div class="op-line" id="lastBatchOperator">批量执行人：--</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="section-bar">
+          <h2>联调模式</h2>
+          <div class="tag" id="mockTag">联调未启动</div>
+          <div class="toolbar" style="margin-top:10px;">
+            <button class="btn secondary" id="mockUnlockBtn" onclick="unlockMockControls()">解锁 mock 控制</button>
+            <button class="btn ghost" id="mockLockBtn" style="display:none;" onclick="lockMockControls()">锁定</button>
+          </div>
+          <div id="mockControlBody" style="display:none;">
+            <div class="field">
+              <label>Mock Telnet 地址</label>
+              <input id="mockAddr" placeholder="127.0.0.1:0" value="127.0.0.1:0">
+            </div>
+            <div class="toolbar">
+              <button class="btn secondary" onclick="startMockTelnet()">启动 mock</button>
+              <button class="btn ghost" onclick="stopMockTelnet()">停止 mock</button>
+              <button class="btn" onclick="bootstrapMockEnv()">一键初始化</button>
+            </div>
+          </div>
+          <div class="status" id="mockLockStatus">默认未显示联调控制，需输入一级密码后解锁。</div>
+          <div class="status" id="mockStatus"></div>
+        </div>
+
+        <h2>手动添加设备</h2>
+        <div class="field">
+          <label>名称</label>
+          <input id="name" placeholder="例如：XX支行配电柜">
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1 1 220px;">
+            <label>IP</label>
+            <input id="ip" placeholder="192.168.1.10">
+          </div>
+          <div class="field" style="flex:0 0 120px;">
+            <label>端口</label>
+            <input id="port" type="number" min="1" max="65535" value="23" placeholder="23">
+          </div>
+        </div>
+        <div class="field">
+          <label>所属分行</label>
+          <input id="branch" placeholder="例如：上海分行">
+        </div>
+        <div class="field">
+          <label>设备位置</label>
+          <input id="location" placeholder="例如：A座 3 楼机柜">
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1 1 180px;">
+            <label>用户名</label>
+            <input id="username" placeholder="默认 root">
+          </div>
+          <div class="field" style="flex:1 1 180px;">
+            <label>密码</label>
+            <input id="password" type="password" placeholder="默认 root">
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="btn" onclick="createDevice()">保存设备</button>
+          <button class="btn ghost" onclick="resetForm()">清空</button>
+        </div>
+        <div class="status" id="formStatus"></div>
+
+        <hr style="border:0;border-top:1px solid var(--line);margin:18px 0;">
+
+        <h2>Excel 导入</h2>
+        <div class="field">
+          <label>选择 xlsx 文件</label>
+          <input id="importFile" type="file" accept=".xlsx,.xls">
+        </div>
+        <div class="toolbar">
+          <button class="btn secondary" onclick="importExcel()">上传导入</button>
+          <button class="btn ghost" onclick="downloadImportTemplate()">下载模板</button>
+          <button class="btn ghost" id="importErrorBtn" style="display:none;" onclick="showImportErrors()">查看错误明细</button>
+        </div>
+        <div class="status" id="importStatus"></div>
+
+        <p style="margin:12px 0 0;color:var(--muted);font-size:13px;line-height:1.6;">
+          导入文件建议列顺序：名称、IP、端口、所属分行、设备位置、用户名、密码。也兼容旧格式。
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="section-bar">
+          <div class="toolbar" style="justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h2 style="margin:0;font-size:16px;">设备列表</h2>
+            <button class="btn secondary" onclick="openBatchModal()">批量改密</button>
+          </div>
+          <div class="row" style="margin-bottom:8px;">
+            <div class="field" style="flex:1 1 180px;margin-bottom:0;">
+              <label>关键字</label>
+              <input id="filterKeyword" placeholder="名称 / IP / 分行 / 用户名">
+            </div>
+            <div class="field" style="flex:1 1 180px;margin-bottom:0;">
+              <label>分行</label>
+              <input id="filterBranch" placeholder="例如：上海分行">
+            </div>
+            <div class="field" style="flex:1 1 140px;margin-bottom:0;">
+              <label>IP</label>
+              <input id="filterIP" placeholder="192.168.1.10">
+            </div>
+            <div class="field" style="flex:1 1 140px;margin-bottom:0;">
+              <label>用户名</label>
+              <input id="filterUsername" placeholder="root">
+            </div>
+          </div>
+          <div class="toolbar" style="margin-bottom:8px;">
+            <button class="btn secondary" onclick="applyDeviceFilters()">筛选</button>
+            <button class="btn ghost" onclick="resetDeviceFilters()">重置</button>
+            <button class="btn ghost" onclick="loadDevices()">刷新列表</button>
+          </div>
+          <div class="status" id="listFilterStatus"></div>
+          <div class="status" id="selectionStatus"></div>
+        </div>
+
+        <div class="toolbar" style="align-items:flex-end;">
+          <button class="btn ghost" onclick="prevPage()">上一页</button>
+          <button class="btn ghost" onclick="nextPage()">下一页</button>
+          <button class="btn secondary" onclick="openDeviceHistoryPanel()">修改历史</button>
+          <button class="btn secondary" onclick="loadHistory()">刷新历史</button>
+          <button class="btn secondary" onclick="refreshAll()">刷新</button>
+          <button class="btn" onclick="openBatchModal()">批量改密</button>
+          <button class="btn ghost" onclick="downloadExport()">导出 Excel</button>
+          <div class="field" style="flex:0 0 120px;margin:0;">
+            <label>每页条数</label>
+            <select id="pageSizeSelect" onchange="changePageSize(this.value)">
+              <option value="10">10 / 页</option>
+              <option value="20" selected>20 / 页</option>
+              <option value="50">50 / 页</option>
+              <option value="100">100 / 页</option>
+            </select>
+          </div>
+          <div class="field" style="flex:0 0 120px;margin:0;">
+            <label>跳转页码</label>
+            <input id="pageJumpInput" type="number" min="1" placeholder="页码">
+          </div>
+          <button class="btn ghost" onclick="jumpToPage()">跳转</button>
+        </div>
+
+        <div class="table-shell" style="overflow:auto; max-height: calc(100vh - 252px);">
+          <table>
+            <thead>
+              <tr>
+                <th><input id="selectAll" type="checkbox" onchange="toggleSelectAll(this.checked)"></th>
+                <th>ID</th>
+                <th>名称</th>
+                <th>IP</th>
+                <th>端口</th>
+                <th>所属分行</th>
+                <th>设备位置</th>
+                <th>状态</th>
+                <th>在线</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="deviceTable"></tbody>
+          </table>
+        </div>
+        <div class="status" id="listStatus"></div>
+
+        <hr style="border:0;border-top:1px solid var(--line);margin:18px 0;">
+
+        <div class="history-panel" id="historyPanel">
+          <div class="toolbar" style="justify-content:space-between;align-items:center;">
+            <h2 style="margin:0;font-size:16px;">修改历史</h2>
+            <button class="btn ghost" onclick="closeDeviceHistoryPanel()">关闭</button>
+          </div>
+          <div class="row">
+            <div class="field" style="flex:1 1 220px;">
+              <label>设备 ID 过滤</label>
+              <input id="historyDeviceId" type="number" min="0" placeholder="留空表示全部">
+            </div>
+            <div class="field" style="flex:1 1 220px;">
+              <label>回滚操作人</label>
+              <input id="rollbackOperator" type="text" placeholder="例如：张三">
+            </div>
+            <div class="field" style="flex:1 1 260px;">
+              <label>回滚备注</label>
+              <input id="rollbackRemark" type="text" placeholder="例如：人工回滚">
+            </div>
+          </div>
+          <div class="toolbar">
+            <button class="btn secondary" onclick="loadHistory()">查询历史</button>
+            <button class="btn ghost" onclick="loadHistory(true)">仅看当前设备</button>
+          </div>
+          <div class="timeline-shell" id="historyTimeline"></div>
+          <div class="status" id="historyStatus"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="batchModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>批量改密</h3>
+        <button class="btn ghost" onclick="closeBatchModal()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="muted-box" style="margin-bottom:12px;">
+          <div class="status" id="batchStatus"></div>
+          <div class="status" id="batchSelectionStatus"></div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1 1 220px;">
+            <label>新密码</label>
+            <input id="batchPassword" type="text" placeholder="请输入新密码">
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>操作人</label>
+            <input id="batchOperator" type="text" placeholder="例如：张三">
+          </div>
+          <div class="field" style="flex:1 1 260px;">
+            <label>备注</label>
+            <input id="batchRemark" type="text" placeholder="例如：2026年批量改密">
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>鉴定密码</label>
+            <input id="batchAuthPassword" type="password" placeholder="mock36@123">
+          </div>
+          <div class="field" style="flex:1 1 180px;">
+            <label>
+              <input id="batchReboot" type="checkbox" style="width:auto;vertical-align:middle;margin-right:6px;">
+              改密后重启设备
+            </label>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="btn secondary" onclick="submitBatchChange()">提交批量改密</button>
+          <button class="btn ghost" onclick="clearSelection()">清空选择</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal" style="width:min(520px, 100%);">
+      <div class="modal-head">
+        <h3 id="authModalTitle">鉴定密码</h3>
+        <button class="btn ghost" onclick="cancelAuthPrompt()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>请输入鉴定密码</label>
+          <input id="authModalInput" type="password" placeholder="mock36@123">
+        </div>
+        <div class="status" id="authModalStatus"></div>
+        <div class="toolbar" style="margin-bottom:0;">
+          <button class="btn secondary" onclick="confirmAuthPrompt()">确认</button>
+          <button class="btn ghost" onclick="cancelAuthPrompt()">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="deviceEditModal">
+    <div class="modal" style="width:min(760px, 100%);">
+      <div class="modal-head">
+        <h3>编辑设备</h3>
+        <button class="btn ghost" onclick="closeDeviceEditModal()">关闭</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="deviceEditId">
+        <div class="row">
+          <div class="field" style="flex:1 1 260px;">
+            <label>名称</label>
+            <input id="deviceEditName" type="text">
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>IP</label>
+            <input id="deviceEditIP" type="text">
+          </div>
+          <div class="field" style="flex:0 0 120px;">
+            <label>端口</label>
+            <input id="deviceEditPort" type="number" min="1" max="65535">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1 1 220px;">
+            <label>所属分行</label>
+            <input id="deviceEditBranch" type="text">
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>设备位置</label>
+            <input id="deviceEditLocation" type="text">
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>用户名</label>
+            <input id="deviceEditUsername" type="text">
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>密码</label>
+            <input id="deviceEditPassword" type="password">
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex:1 1 220px;">
+            <label>状态</label>
+            <select id="deviceEditState">
+              <option value="1">启用</option>
+              <option value="0">停用</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1 1 220px;">
+            <label>备注</label>
+            <input id="deviceEditRemark" type="text">
+          </div>
+        </div>
+        <div class="toolbar">
+          <button class="btn secondary" onclick="saveDeviceEdit()">保存修改</button>
+          <button class="btn ghost" onclick="closeDeviceEditModal()">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="errorModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="errorModalTitle">错误信息</h3>
+        <button class="btn ghost" onclick="hideErrorModal()">关闭</button>
+      </div>
+      <div class="modal-body" id="errorModalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    let currentPage = 1;
+    let pageSize = 20;
+    let lastTotal = 0;
+    let lastBatchExecuteTime = '';
+    const selectedDeviceIds = new Set();
+    let authPromptResolver = null;
+    let currentHistoryDeviceId = '';
+    let lastImportErrors = [];
+    let mockControlsUnlocked = false;
+    let mockBootstrapAuthValue = '';
+    let lastBatchOperator = '';
+    let lastOnlineTotal = 0;
+    const deviceFilters = {
+      keyword: '',
+      branch: '',
+      ip: '',
+      username: '',
+    };
+
+    function setStatus(id, msg, color) {
+      const el = document.getElementById(id);
+      el.textContent = msg;
+      el.style.color = color || '#6b7280';
+    }
+
+    function getMockAddr() {
+      return document.getElementById('mockAddr').value.trim() || '127.0.0.1:0';
+    }
+
+    function getMockBootstrapPassword() {
+      return 'jianxinOnline@123';
+    }
+
+    function isMockBootstrapPasswordValid(value) {
+      return String(value || '').trim() === getMockBootstrapPassword();
+    }
+
+    function calcAuthPassword(now = new Date()) {
+      const sum = now.getHours() + now.getMinutes();
+      return `mock${sum}@123`;
+    }
+
+    function isAuthPasswordValid(value) {
+      return String(value || '').trim() === calcAuthPassword();
+    }
+
+    function deviceStatusLabel(value) {
+      const raw = String(value ?? '').trim();
+      if (raw === '1') return '启用';
+      if (raw === '0') return '停用';
+      if (!raw) return '--';
+      return raw;
+    }
+
+    function openBatchModal() {
+      document.getElementById('batchModal').style.display = 'flex';
+      renderBatchSelectionStatus();
+    }
+
+    function closeBatchModal() {
+      document.getElementById('batchModal').style.display = 'none';
+    }
+
+    function showErrorModal(title, message) {
+      document.getElementById('errorModalTitle').textContent = title || '错误信息';
+      document.getElementById('errorModalBody').textContent = message || '无错误信息';
+      document.getElementById('errorModal').style.display = 'flex';
+    }
+
+    function hideErrorModal() {
+      document.getElementById('errorModal').style.display = 'none';
+    }
+
+    function openAuthModal(title) {
+      document.getElementById('authModalTitle').textContent = title || '鉴定密码';
+      document.getElementById('authModalInput').value = '';
+      setStatus('authModalStatus', '');
+      document.getElementById('authModal').style.display = 'flex';
+      setTimeout(() => document.getElementById('authModalInput').focus(), 0);
+      return new Promise((resolve) => {
+        authPromptResolver = resolve;
+      });
+    }
+
+    function closeAuthModal(result) {
+      document.getElementById('authModal').style.display = 'none';
+      const resolve = authPromptResolver;
+      authPromptResolver = null;
+      if (resolve) {
+        resolve(result);
+      }
+    }
+
+    function openDeviceEditModal() {
+      document.getElementById('deviceEditModal').style.display = 'flex';
+    }
+
+    function closeDeviceEditModal() {
+      document.getElementById('deviceEditModal').style.display = 'none';
+    }
+
+    document.getElementById('deviceEditModal').addEventListener('click', (event) => {
+      if (event.target.id === 'deviceEditModal') {
+        closeDeviceEditModal();
+      }
+    });
+
+    async function editDevice(id) {
+      const res = await fetch(`/api/devices/${id}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('listStatus', data.msg || '读取设备失败', '#dc2626');
+        return;
+      }
+      document.getElementById('deviceEditId').value = data.ID || data.id || id;
+      document.getElementById('deviceEditName').value = data.Name || data.name || '';
+      document.getElementById('deviceEditIP').value = data.IP || data.ip || '';
+      document.getElementById('deviceEditPort').value = data.Port || data.port || '23';
+      document.getElementById('deviceEditBranch').value = data.Branch || data.branch || '';
+      document.getElementById('deviceEditLocation').value = data.Location || data.location || '';
+      document.getElementById('deviceEditUsername').value = data.Username || data.username || '';
+      document.getElementById('deviceEditPassword').value = '';
+      document.getElementById('deviceEditPassword').readOnly = true;
+      document.getElementById('deviceEditPassword').classList.add('readonly');
+      document.getElementById('deviceEditState').value = String(data.Status ?? data.status ?? 1);
+      document.getElementById('deviceEditRemark').value = data.Remark || data.remark || '';
+      openDeviceEditModal();
+    }
+
+    async function saveDeviceEdit() {
+      const id = document.getElementById('deviceEditId').value.trim();
+      const payload = {
+        name: document.getElementById('deviceEditName').value.trim(),
+        ip: document.getElementById('deviceEditIP').value.trim(),
+        port: document.getElementById('deviceEditPort').value.trim() || '23',
+        branch: document.getElementById('deviceEditBranch').value.trim(),
+        location: document.getElementById('deviceEditLocation').value.trim(),
+        username: document.getElementById('deviceEditUsername').value.trim(),
+        status: Number(document.getElementById('deviceEditState').value || 1),
+        remark: document.getElementById('deviceEditRemark').value.trim(),
+      };
+      if (!id) {
+        showErrorModal('编辑设备', '缺少设备 ID');
+        return;
+      }
+      if (!payload.name || !payload.ip) {
+        showErrorModal('编辑设备', '名称和 IP 不能为空');
+        return;
+      }
+      if (!/^\d+$/.test(payload.port) || Number(payload.port) < 1 || Number(payload.port) > 65535) {
+        showErrorModal('编辑设备', '端口必须是 1-65535 的数字');
+        return;
+      }
+      const res = await fetch(`/api/devices/${id}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showErrorModal('编辑设备', data.msg || '保存失败');
+        return;
+      }
+      closeDeviceEditModal();
+      refreshAll();
+    }
+
+    function openDeviceHistoryPanel(deviceId) {
+      currentHistoryDeviceId = String(deviceId || '').trim();
+      const panel = document.getElementById('historyPanel');
+      panel.classList.add('active');
+      const input = document.getElementById('historyDeviceId');
+      input.value = currentHistoryDeviceId;
+      loadHistory(true);
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function closeDeviceHistoryPanel() {
+      document.getElementById('historyPanel').classList.remove('active');
+    }
+
+    function renderMockControls() {
+      const body = document.getElementById('mockControlBody');
+      const unlockBtn = document.getElementById('mockUnlockBtn');
+      const lockBtn = document.getElementById('mockLockBtn');
+      const lockStatus = document.getElementById('mockLockStatus');
+      if (mockControlsUnlocked) {
+        body.style.display = 'block';
+        unlockBtn.style.display = 'none';
+        lockBtn.style.display = 'inline-flex';
+        lockStatus.textContent = '联调控制已解锁。';
+      } else {
+        body.style.display = 'none';
+        unlockBtn.style.display = 'inline-flex';
+        lockBtn.style.display = 'none';
+        lockStatus.textContent = '默认未显示联调控制，需输入一级密码后解锁。';
+      }
+    }
+
+    async function unlockMockControls() {
+      const authPassword = await openAuthModal('解锁 mock 控制');
+      if (!authPassword) return;
+      if (!isMockBootstrapPasswordValid(authPassword)) {
+        setStatus('mockLockStatus', '一级密码错误', '#dc2626');
+        return;
+      }
+      mockControlsUnlocked = true;
+      mockBootstrapAuthValue = authPassword;
+      renderMockControls();
+      setStatus('mockLockStatus', '联调控制已解锁', '#15803d');
+    }
+
+    function lockMockControls() {
+      mockControlsUnlocked = false;
+      mockBootstrapAuthValue = '';
+      renderMockControls();
+      setStatus('mockStatus', '联调控制已锁定', '#6b7280');
+    }
+
+    async function confirmAuthPrompt() {
+      const value = document.getElementById('authModalInput').value.trim();
+      if (!value) {
+        setStatus('authModalStatus', '鉴定密码不能为空', '#dc2626');
+        return;
+      }
+      closeAuthModal(value);
+    }
+
+    function cancelAuthPrompt() {
+      closeAuthModal(null);
+    }
+
+    document.addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-error-title][data-error-message]');
+      if (!trigger) return;
+      event.preventDefault();
+      showErrorModal(
+        trigger.dataset.errorTitle || '错误信息',
+        decodeURIComponent(trigger.dataset.errorMessage || '')
+      );
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        hideErrorModal();
+      }
+    });
+
+    document.getElementById('errorModal').addEventListener('click', (event) => {
+      if (event.target.id === 'errorModal') {
+        hideErrorModal();
+      }
+    });
+
+    document.getElementById('batchModal').addEventListener('click', (event) => {
+      if (event.target.id === 'batchModal') {
+        closeBatchModal();
+      }
+    });
+
+    document.getElementById('authModal').addEventListener('click', (event) => {
+      if (event.target.id === 'authModal') {
+        cancelAuthPrompt();
+      }
+    });
+
+    document.getElementById('authModalInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        confirmAuthPrompt();
+      }
+    });
+
+    async function refreshMockStatus() {
+      const res = await fetch('/api/mock-telnet/status');
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('mockStatus', data.msg || '获取 mock 状态失败', '#dc2626');
+        return;
+      }
+      const text = data.running
+        ? `已启动，监听 ${data.addr || 'unknown'}，TELNET_PORT=${data.telnetPort || ''}`
+        : '未启动';
+      setStatus('mockStatus', text, data.running ? '#15803d' : '#6b7280');
+      const tag = document.getElementById('mockTag');
+      if (tag) {
+        tag.textContent = data.running ? `联调已启动 · ${data.addr || ''}` : '联调未启动';
+      }
+      if (data.running && data.telnetPort) {
+        document.getElementById('mockAddr').value = data.addr || document.getElementById('mockAddr').value;
+      }
+    }
+
+    async function startMockTelnet() {
+      if (!mockControlsUnlocked || !mockBootstrapAuthValue) {
+        setStatus('mockStatus', '请先解锁联调控制', '#dc2626');
+        return;
+      }
+      const res = await fetch('/api/mock-telnet/start', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ addr: getMockAddr(), authPassword: mockBootstrapAuthValue }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('mockStatus', data.msg || '启动 mock 失败', '#dc2626');
+        return;
+      }
+      await refreshMockStatus();
+      setStatus('mockStatus', `已启动 ${data.status.addr || ''}，TELNET_PORT=${data.status.telnetPort || ''}`, '#15803d');
+    }
+
+    async function stopMockTelnet() {
+      const res = await fetch('/api/mock-telnet/stop', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('mockStatus', data.msg || '停止 mock 失败', '#dc2626');
+        return;
+      }
+      await refreshMockStatus();
+      setStatus('mockStatus', 'mock 已停止', '#6b7280');
+    }
+
+    async function bootstrapMockEnv() {
+      if (!mockControlsUnlocked || !mockBootstrapAuthValue) {
+        setStatus('mockStatus', '请先解锁联调控制', '#dc2626');
+        return;
+      }
+      const res = await fetch('/api/mock-telnet/bootstrap', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ addr: getMockAddr(), authPassword: mockBootstrapAuthValue }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('mockStatus', data.msg || '初始化 mock 失败', '#dc2626');
+        return;
+      }
+      await refreshMockStatus();
+      setStatus('mockStatus', `联调模式已就绪：${data.status.addr || ''}，测试设备 IP=${data.device.ip || data.device.IP || '127.0.0.1'}`, '#15803d');
+      refreshAll();
+    }
+
+    function resetForm() {
+      document.getElementById('name').value = '';
+      document.getElementById('ip').value = '';
+      document.getElementById('port').value = '23';
+      document.getElementById('branch').value = '';
+      document.getElementById('location').value = '';
+      document.getElementById('username').value = '';
+      document.getElementById('password').value = '';
+      setStatus('formStatus', '');
+    }
+
+    function renderSelectionStatus() {
+      const ids = Array.from(selectedDeviceIds);
+      const text = ids.length ? `已选择 ${ids.length} 台设备：${ids.join(', ')}` : '尚未选择设备';
+      setStatus('selectionStatus', text);
+      setStatus('batchSelectionStatus', text);
+    }
+
+    function renderBatchSelectionStatus() {
+      const ids = Array.from(selectedDeviceIds);
+      const text = ids.length ? `已选择 ${ids.length} 台设备：${ids.join(', ')}` : '尚未选择设备';
+      setStatus('batchSelectionStatus', text);
+    }
+
+    function clearSelection() {
+      selectedDeviceIds.clear();
+      renderSelectionStatus();
+      const selectAll = document.getElementById('selectAll');
+      if (selectAll) {
+        selectAll.checked = false;
+      }
+      document.querySelectorAll('input[data-device-id]').forEach((el) => {
+        el.checked = false;
+      });
+    }
+
+    function toggleDeviceSelection(id, checked) {
+      if (checked) {
+        selectedDeviceIds.add(Number(id));
+      } else {
+        selectedDeviceIds.delete(Number(id));
+      }
+      renderSelectionStatus();
+    }
+
+    function toggleSelectAll(checked) {
+      document.querySelectorAll('input[data-device-id]').forEach((el) => {
+        if (el.disabled) return;
+        el.checked = checked;
+        const id = Number(el.dataset.deviceId);
+        if (checked) {
+          selectedDeviceIds.add(id);
+        } else {
+          selectedDeviceIds.delete(id);
+        }
+      });
+      renderSelectionStatus();
+    }
+
+    async function createDevice() {
+      const payload = {
+        name: document.getElementById('name').value.trim(),
+        ip: document.getElementById('ip').value.trim(),
+        port: document.getElementById('port').value.trim() || '23',
+        branch: document.getElementById('branch').value.trim(),
+        location: document.getElementById('location').value.trim(),
+        username: document.getElementById('username').value.trim(),
+        passwordEnc: document.getElementById('password').value.trim(),
+      };
+      if (!payload.name || !payload.ip) {
+        setStatus('formStatus', '名称和 IP 不能为空', '#dc2626');
+        return;
+      }
+      if (!/^\d+$/.test(payload.port) || Number(payload.port) < 1 || Number(payload.port) > 65535) {
+        setStatus('formStatus', '端口必须是 1-65535 的数字', '#dc2626');
+        return;
+      }
+      const res = await fetch('/api/devices', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('formStatus', data.msg || '保存失败', '#dc2626');
+        return;
+      }
+      setStatus('formStatus', '保存成功', '#15803d');
+      resetForm();
+      refreshAll();
+    }
+
+    async function importExcel() {
+      const file = document.getElementById('importFile').files[0];
+      if (!file) {
+        setStatus('importStatus', '请选择 xlsx 文件', '#dc2626');
+        document.getElementById('importErrorBtn').style.display = 'none';
+        lastImportErrors = [];
+        return;
+      }
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/devices/import', {
+        method: 'POST',
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('importStatus', data.msg || '导入失败', '#dc2626');
+        document.getElementById('importErrorBtn').style.display = 'none';
+        lastImportErrors = [];
+        return;
+      }
+      const created = data.created ?? 0;
+      const updated = data.updated ?? 0;
+      setStatus('importStatus', `导入完成，新增 ${created} 条，更新 ${updated} 条，跳过 ${data.skipped} 条`, '#15803d');
+      lastImportErrors = Array.isArray(data.errors) ? data.errors : [];
+      document.getElementById('importErrorBtn').style.display = lastImportErrors.length ? 'inline-flex' : 'none';
+      document.getElementById('importFile').value = '';
+      currentPage = 1;
+      refreshAll();
+    }
+
+    function showImportErrors() {
+      if (!lastImportErrors.length) {
+        showErrorModal('导入错误明细', '没有可显示的错误。');
+        return;
+      }
+      const text = lastImportErrors.map((item) => {
+        const row = item.row || '';
+        const name = item.name || '';
+        const ip = item.ip || '';
+        const message = item.message || '';
+        return `第 ${row} 行 | ${[name, ip].filter(Boolean).join(' / ')} | ${message}`;
+      }).join('\n');
+      showErrorModal('导入错误明细', text);
+    }
+
+    async function downloadExport() {
+      const authPassword = await openAuthModal('导出鉴定密码');
+      if (authPassword === null) {
+        return;
+      }
+      setStatus('listStatus', '正在导出...');
+      const res = await fetch(`/api/devices/export?authPassword=${encodeURIComponent(authPassword)}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setStatus('listStatus', data.msg || '导出失败', '#dc2626');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'devices.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus('listStatus', '导出成功', '#15803d');
+    }
+
+    function downloadImportTemplate() {
+      window.location = '/api/devices/import-template';
+    }
+
+    async function submitBatchChange() {
+      const deviceIds = Array.from(selectedDeviceIds);
+      const newPassword = document.getElementById('batchPassword').value.trim();
+      const operator = document.getElementById('batchOperator').value.trim();
+      const remark = document.getElementById('batchRemark').value.trim();
+      const authPassword = document.getElementById('batchAuthPassword').value.trim();
+      const reboot = document.getElementById('batchReboot').checked;
+
+      if (!deviceIds.length) {
+        setStatus('batchStatus', '请先勾选要改密的设备', '#dc2626');
+        return;
+      }
+      if (!newPassword) {
+        setStatus('batchStatus', '新密码不能为空', '#dc2626');
+        return;
+      }
+      if (!operator) {
+        setStatus('batchStatus', '操作人不能为空', '#dc2626');
+        return;
+      }
+      if (!isAuthPasswordValid(authPassword)) {
+        setStatus('batchStatus', '鉴定密码错误', '#dc2626');
+        return;
+      }
+
+      setStatus('batchStatus', '正在提交批量改密...');
+      const res = await fetch('/api/password-jobs/batch-change', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          deviceIds,
+          newPassword,
+          reboot,
+          operator,
+          remark,
+          authPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('batchStatus', data.msg || '批量改密失败', '#dc2626');
+        return;
+      }
+      setStatus('batchStatus', `任务已创建：${data.job.JobName || data.job.jobName || ''}`, '#15803d');
+      clearSelection();
+      closeBatchModal();
+      loadHistory();
+      loadJobs();
+    }
+
+    function applyDeviceFilters() {
+      deviceFilters.keyword = document.getElementById('filterKeyword').value.trim();
+      deviceFilters.branch = document.getElementById('filterBranch').value.trim();
+      deviceFilters.ip = document.getElementById('filterIP').value.trim();
+      deviceFilters.username = document.getElementById('filterUsername').value.trim();
+      currentPage = 1;
+      loadDevices();
+    }
+
+    function resetDeviceFilters() {
+      document.getElementById('filterKeyword').value = '';
+      document.getElementById('filterBranch').value = '';
+      document.getElementById('filterIP').value = '';
+      document.getElementById('filterUsername').value = '';
+      applyDeviceFilters();
+    }
+
+    async function deleteDevice(id) {
+      if (!confirm('确认删除该设备吗？')) return;
+      const res = await fetch(`/api/devices/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('listStatus', data.msg || '删除失败', '#dc2626');
+        return;
+      }
+      setStatus('listStatus', '删除成功', '#15803d');
+      refreshAll();
+    }
+
+    function togglePassword(id, button) {
+      return togglePasswordAsync(id, button);
+    }
+
+    async function togglePasswordAsync(id, button) {
+      const el = document.getElementById(`pwd-${id}`);
+      if (!el) return;
+      const isHidden = el.dataset.hidden === '1';
+      if (isHidden) {
+        const authPassword = await openAuthModal('查看设备密码');
+        if (authPassword === null) return;
+        if (!isAuthPasswordValid(authPassword)) {
+          showErrorModal('鉴定失败', '鉴定密码错误');
+          return;
+        }
+        const res = await fetch(`/api/devices/${id}/password?authPassword=${encodeURIComponent(authPassword)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showErrorModal('获取密码失败', data.msg || '获取密码失败');
+          return;
+        }
+        const password = data.password || '';
+        el.textContent = password || '';
+        el.dataset.hidden = '0';
+        el.dataset.password = password;
+        el.style.display = 'inline-block';
+        button.textContent = '隐藏密码';
+      } else {
+        el.textContent = '';
+        el.dataset.hidden = '1';
+        delete el.dataset.password;
+        el.style.display = 'none';
+        button.textContent = '显示密码';
+      }
+    }
+
+    function maskPassword(password) {
+      if (!password) return '';
+      if (password.length <= 2) return '*'.repeat(password.length);
+      return `${password.slice(0, 1)}${'*'.repeat(Math.max(password.length - 2, 4))}${password.slice(-1)}`;
+    }
+
+    function toggleSecretField(id, button, field) {
+      return toggleSecretFieldAsync(id, button, field);
+    }
+
+    async function toggleSecretFieldAsync(id, button, field) {
+      const el = document.getElementById(`${field}-${id}`);
+      if (!el) return;
+      const password = decodeURIComponent(button.dataset.password || '');
+      const isHidden = el.dataset.hidden === '1';
+      if (isHidden) {
+        const authPassword = await openAuthModal('查看历史密码');
+        if (!authPassword) return;
+        if (!isAuthPasswordValid(authPassword)) {
+          showErrorModal('鉴定失败', '鉴定密码错误');
+          return;
+        }
+        el.textContent = password || '';
+        el.dataset.hidden = '0';
+        button.textContent = '隐藏';
+      } else {
+        el.textContent = maskPassword(password || '');
+        el.dataset.hidden = '1';
+        button.textContent = '显示';
+      }
+    }
+
+    function fmtTime(value) {
+      if (!value) return '';
+      return String(value).replace('T', ' ').replace('Z', '');
+    }
+
+    function canRollback(item) {
+      const status = (item.Status || item.status || '').toLowerCase();
+      const action = (item.Action || item.action || '').toLowerCase();
+      return status === 'success' && action === 'batch_change';
+    }
+
+    async function rollbackHistory(id) {
+      const authPassword = await openAuthModal('回退鉴定');
+      if (!authPassword) return;
+      if (!isAuthPasswordValid(authPassword)) {
+        setStatus('historyStatus', '鉴定密码错误', '#dc2626');
+        return;
+      }
+      const operator = document.getElementById('rollbackOperator').value.trim();
+      const remark = document.getElementById('rollbackRemark').value.trim();
+      if (!operator) {
+        setStatus('historyStatus', '回滚前请填写回滚操作人', '#dc2626');
+        return;
+      }
+      if (!confirm(`确认回滚历史记录 #${id} 吗？`)) return;
+      const res = await fetch(`/api/password-history/${id}/rollback`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ operator, remark, authPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('historyStatus', data.msg || '回滚失败', '#dc2626');
+        return;
+      }
+      setStatus('historyStatus', '回滚成功', '#15803d');
+      loadHistory();
+      refreshAll();
+    }
+
+    async function loadDevices() {
+      setStatus('listStatus', '加载中...');
+      const query = new URLSearchParams({
+        page: String(currentPage),
+        pageSize: String(pageSize),
+      });
+      if (deviceFilters.keyword) query.set('keyword', deviceFilters.keyword);
+      if (deviceFilters.branch) query.set('branch', deviceFilters.branch);
+      if (deviceFilters.ip) query.set('ip', deviceFilters.ip);
+      if (deviceFilters.username) query.set('username', deviceFilters.username);
+      const res = await fetch(`/api/devices?${query.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('listStatus', data.msg || '加载失败', '#dc2626');
+        return;
+      }
+      lastTotal = data.total || 0;
+      const overallTotal = data.globalTotal ?? data.total ?? 0;
+      lastOnlineTotal = data.globalOnlineTotal ?? data.onlineTotal ?? 0;
+      document.getElementById('deviceCount').textContent = overallTotal;
+      const ratioEl = document.getElementById('deviceOnlineRatio');
+      if (ratioEl) {
+        ratioEl.textContent = `在线 ${lastOnlineTotal} / 总数 ${overallTotal}`;
+      }
+      const activeFilters = [];
+      if (deviceFilters.keyword) activeFilters.push(`关键字=${deviceFilters.keyword}`);
+      if (deviceFilters.branch) activeFilters.push(`分行=${deviceFilters.branch}`);
+      if (deviceFilters.ip) activeFilters.push(`IP=${deviceFilters.ip}`);
+      if (deviceFilters.username) activeFilters.push(`用户名=${deviceFilters.username}`);
+      setStatus('listFilterStatus', activeFilters.length ? `当前筛选：${activeFilters.join('，')}` : '未启用筛选');
+      const tbody = document.getElementById('deviceTable');
+      tbody.innerHTML = '';
+      (data.list || []).forEach((item) => {
+        const id = item.ID || item.id || '';
+        const port = item.Port || item.port || '23';
+        const location = item.Location || item.location || '';
+        const deviceEnabled = String(item.Status ?? item.status ?? 1) === '1';
+        if (!deviceEnabled) {
+          selectedDeviceIds.delete(Number(id));
+        }
+        const telnetOnline = item.TelnetOnline ?? item.telnetOnline ?? false;
+        const telnetCheckedAt = item.TelnetCheckedAt || item.telnetCheckedAt || '';
+        const onlineLabel = deviceEnabled ? (telnetOnline ? '在线' : '离线') : '停用';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><input type="checkbox" data-device-id="${id}" ${selectedDeviceIds.has(Number(id)) ? 'checked' : ''} ${deviceEnabled ? '' : 'disabled title="停用设备不可参与批量操作"'} onchange="toggleDeviceSelection(${id}, this.checked)"></td>
+          <td>${id}</td>
+          <td>${item.Name || item.name || ''}</td>
+          <td>${item.IP || item.ip || ''}</td>
+          <td>${port}</td>
+          <td>${item.Branch || item.branch || ''}</td>
+          <td>${location}</td>
+          <td>${deviceStatusLabel(item.Status ?? item.status)}</td>
+          <td><span class="tag ${deviceEnabled ? (telnetOnline ? 'online' : 'offline') : 'offline'}" title="${deviceEnabled && telnetCheckedAt ? `最后检测 ${fmtTime(telnetCheckedAt)}` : ''}">${onlineLabel}</span></td>
+          <td>
+            <span class="pwd" id="pwd-${id}" data-hidden="1" style="display:none;"></span>
+            <button class="btn ghost" onclick="togglePassword(${id}, this)">显示密码</button>
+            <button class="btn secondary" onclick="editDevice(${id})">编辑</button>
+            <button class="btn secondary" onclick="openDeviceHistoryPanel(${id})">修改历史</button>
+            <button class="btn danger" onclick="deleteDevice(${id})">删除</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+      renderSelectionStatus();
+      setStatus('listStatus', `共 ${lastTotal} 条，当前第 ${currentPage} 页`);
+    }
+
+    async function loadHistory(keepPanelOpen = false) {
+      const inputDeviceId = document.getElementById('historyDeviceId').value.trim();
+      const deviceId = inputDeviceId || currentHistoryDeviceId;
+      const query = new URLSearchParams();
+      query.set('page', '1');
+      query.set('pageSize', '20');
+      if (deviceId) {
+        query.set('deviceId', deviceId);
+      }
+      setStatus('historyStatus', '加载历史中...');
+      const res = await fetch(`/api/password-history?${query.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('historyStatus', data.msg || '加载历史失败', '#dc2626');
+        return;
+      }
+      const timeline = document.getElementById('historyTimeline');
+      timeline.innerHTML = '';
+      (data.list || []).forEach((item) => {
+        const id = item.ID || item.id || '';
+        const errorMessage = item.ErrorMessage || item.errorMessage || '';
+        const beforePassword = item.BeforePassword || item.beforePassword || '';
+        const afterPassword = item.AfterPassword || item.afterPassword || '';
+        const deviceHistoryId = item.DeviceID || item.deviceID || '';
+        const operator = item.Operator || item.operator || '';
+        const actionIP = item.ActionIP || item.actionIP || '';
+        const createdAt = fmtTime(item.CreatedAt || item.createdAt || '');
+        const finishedAt = fmtTime(item.FinishedAt || item.finishedAt || '');
+        const title = `${item.Action || item.action || 'unknown'} · ${item.Status || item.status || ''}`;
+        const statusText = (item.Status || item.status || '').toLowerCase();
+        const statusTag = statusText === 'success' ? '成功' : statusText === 'failed' ? '失败' : '进行中';
+        const historyItem = document.createElement('div');
+        historyItem.className = 'timeline-item';
+        historyItem.innerHTML = `
+          <div class="timeline-dot"></div>
+          <div class="timeline-head">
+            <div class="timeline-title">#${id} ${title}</div>
+            <div class="tag">${statusTag}</div>
+            <div class="timeline-meta">操作人：${operator || '未填写'}</div>
+            <div class="timeline-meta">操作IP：${actionIP || '未填写'}</div>
+            <div class="timeline-meta">设备 ID：${deviceHistoryId}</div>
+            <div class="timeline-meta">创建：${createdAt || '-'}</div>
+            <div class="timeline-meta">完成：${finishedAt || '-'}</div>
+          </div>
+          <div class="timeline-body">
+            <div class="timeline-field">
+              <div class="timeline-label">设备信息</div>
+              <div class="timeline-value">ID ${item.DeviceID || item.deviceID || ''} · ${item.IP || item.ip || ''} · ${item.Username || item.username || ''}</div>
+            </div>
+            <div class="timeline-field">
+              <div class="timeline-label">动作 / 备注</div>
+              <div class="timeline-value">${item.Action || item.action || ''}${item.Remark || item.remark ? ` · ${item.Remark || item.remark}` : ''}</div>
+            </div>
+            <div class="timeline-field">
+              <div class="timeline-label">当前密码</div>
+              <div class="timeline-value">
+                <span class="pwd" id="before-${id}" data-hidden="1">${maskPassword(beforePassword)}</span>
+                ${beforePassword ? `<button type="button" class="btn ghost" data-password="${encodeURIComponent(beforePassword)}" onclick="toggleSecretField(${id}, this, 'before')">显示</button>` : ''}
+              </div>
+            </div>
+            <div class="timeline-field">
+              <div class="timeline-label">改密后</div>
+              <div class="timeline-value">
+                <span class="pwd" id="after-${id}" data-hidden="1">${maskPassword(afterPassword)}</span>
+                ${afterPassword ? `<button type="button" class="btn ghost" data-password="${encodeURIComponent(afterPassword)}" onclick="toggleSecretField(${id}, this, 'after')">显示</button>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="timeline-actions">
+            ${canRollback(item) ? `<button class="btn secondary" onclick="rollbackHistory(${id})">回退</button>` : ''}
+            ${errorMessage ? `<button type="button" class="btn ghost" data-error-title="历史错误信息" data-error-message="${encodeURIComponent(errorMessage)}">错误信息</button>` : ''}
+          </div>
+        `;
+        timeline.appendChild(historyItem);
+      });
+      setStatus('historyStatus', `共 ${data.total || 0} 条历史记录`);
+      if (keepPanelOpen) {
+        document.getElementById('historyPanel').classList.add('active');
+      }
+    }
+
+    async function loadJobs() {
+      const res = await fetch('/api/password-jobs?page=1&pageSize=10');
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus('batchStatus', data.msg || '加载任务失败', '#dc2626');
+        return;
+      }
+
+      const existing = document.getElementById('jobTableWrap');
+      if (existing) {
+        existing.remove();
+      }
+
+      const wrap = document.createElement('div');
+      wrap.id = 'jobTableWrap';
+      wrap.style.marginTop = '12px';
+      wrap.innerHTML = `
+        <h2 style="margin:0 0 12px;font-size:18px;">批量任务</h2>
+        <div style="overflow:auto; max-height: 320px;">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>任务名</th>
+                <th>状态</th>
+                <th>总数</th>
+                <th>成功</th>
+                <th>失败</th>
+                <th>错误</th>
+                <th>创建时间</th>
+                <th>完成时间</th>
+              </tr>
+            </thead>
+            <tbody id="jobTable"></tbody>
+          </table>
+        </div>
+      `;
+      document.querySelectorAll('.card')[1].appendChild(wrap);
+
+      const tbody = document.getElementById('jobTable');
+      tbody.innerHTML = '';
+      (data.list || []).forEach((item) => {
+        const errorMessage = item.ErrorMessage || item.errorMessage || '';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${item.ID || item.id || ''}</td>
+          <td>${item.JobName || item.jobName || ''}</td>
+          <td>${deviceStatusLabel(item.Status ?? item.status)}</td>
+          <td>${item.TotalCount || item.totalCount || 0}</td>
+          <td>${item.SuccessCount || item.successCount || 0}</td>
+          <td>${item.FailedCount || item.failedCount || 0}</td>
+          <td>${errorMessage ? `<button type="button" class="btn ghost" data-error-title="批量任务错误" data-error-message="${encodeURIComponent(errorMessage)}">查看</button>` : ''}</td>
+          <td>${fmtTime(item.CreatedAt || item.createdAt || '')}</td>
+          <td>${fmtTime(item.FinishedAt || item.finishedAt || '')}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+      const latestJob = (data.list || [])[0] || {};
+      lastBatchExecuteTime = fmtTime(latestJob.FinishedAt || latestJob.finishedAt || latestJob.CreatedAt || latestJob.createdAt || '');
+      lastBatchOperator = latestJob.Operator || latestJob.operator || '--';
+      const batchTimeEl = document.getElementById('lastBatchTime');
+      if (batchTimeEl) {
+        batchTimeEl.textContent = lastBatchExecuteTime || '--';
+      }
+      const batchOperatorEl = document.getElementById('lastBatchOperator');
+      if (batchOperatorEl) {
+        batchOperatorEl.textContent = `批量执行人：${lastBatchOperator || '--'}`;
+      }
+    }
+
+    function prevPage() {
+      if (currentPage <= 1) return;
+      currentPage -= 1;
+      loadDevices();
+    }
+
+    function nextPage() {
+      if (currentPage * pageSize >= lastTotal) return;
+      currentPage += 1;
+      loadDevices();
+    }
+
+    function changePageSize(value) {
+      const size = Number(value);
+      if (!Number.isInteger(size) || size <= 0) {
+        return;
+      }
+      pageSize = size;
+      currentPage = 1;
+      loadDevices();
+    }
+
+    function jumpToPage() {
+      const input = document.getElementById('pageJumpInput');
+      const page = Number(input.value);
+      const maxPage = Math.max(1, Math.ceil(lastTotal / pageSize));
+      if (!Number.isInteger(page) || page < 1 || page > maxPage) {
+        setStatus('listStatus', `页码必须在 1 到 ${maxPage} 之间`, '#dc2626');
+        return;
+      }
+      currentPage = page;
+      loadDevices();
+    }
+
+    function refreshAll() {
+      renderMockControls();
+      refreshMockStatus();
+      loadDevices();
+      loadHistory();
+      loadJobs();
+    }
+
+    function updateClock() {
+      const el = document.getElementById('clockNow');
+      if (!el) return;
+      const now = new Date();
+      const pad = (value) => String(value).padStart(2, '0');
+      el.textContent = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    }
+
+    refreshAll();
+    updateClock();
+    setInterval(() => {
+      loadJobs();
+      loadDevices();
+    }, 30000);
+    setInterval(updateClock, 1000);
+  </script>
+</body>
+</html>

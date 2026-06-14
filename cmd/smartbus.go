@@ -110,8 +110,8 @@ func selectSmartBusSheets(wb *xlsx.File, sheetName string) ([]*xlsx.Sheet, error
 	return nil, fmt.Errorf("未找到指定 sheet: %s", sheetName)
 }
 
-func buildSmartBusRecords(sheet *xlsx.Sheet, blockCount int) ([]smartBusRecord, error) {
-	records := make([]smartBusRecord, 0)
+func buildSmartBusRecords(sheet *xlsx.Sheet, blockCount int) ([]*smartBusRecord, error) {
+	recordsAll := make([]*smartBusRecord, 0)
 	lastCabinets := make([]string, blockCount)
 	for rowIndex := 1; rowIndex < sheet.MaxRow; rowIndex++ {
 		cells, err := readRowCells(sheet, rowIndex)
@@ -142,25 +142,25 @@ func buildSmartBusRecords(sheet *xlsx.Sheet, blockCount int) ([]smartBusRecord, 
 
 			cabinetName := buildCabinetName(sheet.Name, cabinet)
 			if pduUp != "" {
-				record, err := newSmartBusRecord(sheet.Name, cabinetName, pduUp)
+				records, err := newSmartBusRecord(sheet.Name, cabinetName, pduUp)
 				if err != nil {
 					return nil, fmt.Errorf("第 %d 行第 %d 个区块的 pdu上 解析失败: %w", rowIndex+1, blockIndex+1, err)
 				}
-				records = append(records, record)
+				recordsAll = append(recordsAll, records...)
 			}
 			if pduDown != "" {
-				record, err := newSmartBusRecord(sheet.Name, cabinetName, pduDown)
+				records, err := newSmartBusRecord(sheet.Name, cabinetName, pduDown)
 				if err != nil {
 					return nil, fmt.Errorf("第 %d 行第 %d 个区块的 pdu下 解析失败: %w", rowIndex+1, blockIndex+1, err)
 				}
-				records = append(records, record)
+				recordsAll = append(recordsAll, records...)
 			}
 		}
 	}
-	return records, nil
+	return recordsAll, nil
 }
 
-func writeSmartBusSheet(out *xlsx.File, sheetName string, records []smartBusRecord) error {
+func writeSmartBusSheet(out *xlsx.File, sheetName string, records []*smartBusRecord) error {
 	sheet, err := out.AddSheet(sheetName)
 	if err != nil {
 		return fmt.Errorf("创建输出 sheet[%s] 失败: %w", sheetName, err)
@@ -213,32 +213,58 @@ func isAllEmpty(cells []string) bool {
 
 var smartBusPDURegex = regexp.MustCompile(`^([A-Za-z]+)(\d+)-(?:I?BOX)(\d+)-N(\d+)$`)
 
-func newSmartBusRecord(sheetName, cabinetName, pdu string) (smartBusRecord, error) {
+func newSmartBusRecord(sheetName, cabinetName, pdu string) ([]*smartBusRecord, error) {
 	match := smartBusPDURegex.FindStringSubmatch(strings.TrimSpace(pdu))
 	if len(match) != 5 {
-		return smartBusRecord{}, fmt.Errorf("PDU 格式不符合预期: %s", pdu)
+		return nil, fmt.Errorf("PDU 格式不符合预期: %s", pdu)
 	}
 
 	lineCode := strings.ToUpper(match[1])
 	deviceNo, err := strconv.Atoi(match[2])
 	if err != nil {
-		return smartBusRecord{}, fmt.Errorf("无法解析设备编号: %s", match[2])
+		return nil, fmt.Errorf("无法解析设备编号: %s", match[2])
 	}
 	iboxNo, err := strconv.Atoi(match[3])
 	if err != nil {
-		return smartBusRecord{}, fmt.Errorf("无法解析 IBOX 编号: %s", match[3])
+		return nil, fmt.Errorf("无法解析 IBOX 编号: %s", match[3])
 	}
 	phaseNo, err := strconv.Atoi(match[4])
 	if err != nil {
-		return smartBusRecord{}, fmt.Errorf("无法解析 N 编号: %s", match[4])
+		return nil, fmt.Errorf("无法解析 N 编号: %s", match[4])
+	}
+	records := make([]*smartBusRecord, 0, 10)
+	//命中6107且非EF列的机柜
+
+	if sheetName == "6107" && deviceNo != 10 && deviceNo != 9 {
+		deviceLocal := buildDeviceName(sheetName, deviceNo)
+		pduSwitchNo := strings.TrimSpace(pdu)
+		records = append(records, &smartBusRecord{
+			CabinetName: cabinetName,
+			DeviceName:  deviceLocal,
+			PowerModel:  fmt.Sprintf("%s-BOX%d-N%d%s相有功功率", lineCode, iboxNo, phaseNo, "A"),
+			PDUSwitchNo: pduSwitchNo,
+		}, &smartBusRecord{
+			CabinetName: cabinetName,
+			DeviceName:  deviceLocal,
+			PowerModel:  fmt.Sprintf("%s-BOX%d-N%d%s相有功功率", lineCode, iboxNo, phaseNo, "B"),
+			PDUSwitchNo: pduSwitchNo,
+		}, &smartBusRecord{
+			CabinetName: cabinetName,
+			DeviceName:  deviceLocal,
+			PowerModel:  fmt.Sprintf("%s-BOX%d-N%d%s相有功功率", lineCode, iboxNo, phaseNo, "C"),
+			PDUSwitchNo: pduSwitchNo,
+		})
+	} else {
+		records = []*smartBusRecord{
+			{
+				CabinetName: cabinetName,
+				DeviceName:  buildDeviceName(sheetName, deviceNo),
+				PowerModel:  buildPowerModel(lineCode, iboxNo, phaseNo),
+				PDUSwitchNo: strings.TrimSpace(pdu),
+			}}
 	}
 
-	return smartBusRecord{
-		CabinetName: cabinetName,
-		DeviceName:  buildDeviceName(sheetName, deviceNo),
-		PowerModel:  buildPowerModel(lineCode, iboxNo, phaseNo),
-		PDUSwitchNo: strings.TrimSpace(pdu),
-	}, nil
+	return records, nil
 }
 
 func buildCabinetName(sheetName, cabinet string) string {

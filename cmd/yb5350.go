@@ -610,7 +610,7 @@ start:
 	return nil
 }
 func init() {
-	updateCmd.AddCommand(yb5350Cmd)
+	kc521bCmd.AddCommand(yb5350Cmd)
 
 	// Here you will define your flags and configuration settings.
 
