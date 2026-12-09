@@ -1,8 +1,12 @@
 package service
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +121,7 @@ func TestPasswordManagerService_WithMockTelnetServer(t *testing.T) {
 	rollbackHistory, err := svc.RollbackHistory(changeHistory.ID, PasswordRollbackRequest{
 		Operator:     "tester",
 		Remark:       "rollback for integration",
-		AuthPassword: authPassword,
+		AuthPassword: ExpectedAuthPassword(time.Now()),
 	})
 	if err != nil {
 		t.Fatalf("rollback history: %v", err)
@@ -310,4 +314,81 @@ func netSplitHostPort(addr string) (string, string, error) {
 		return "", "", err
 	}
 	return host, port, nil
+}
+
+func TestPasswordManagerService_PolicyFailureStopsBatchAndReturnsError(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan struct{}, 2)
+	go func() {
+		for {
+			c, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- struct{}{}
+			go func() {
+				defer c.Close()
+				c.SetDeadline(time.Now().Add(5 * time.Second))
+				r := bufio.NewReader(c)
+				fmt.Fprint(c, "login:")
+				r.ReadString('\n')
+				fmt.Fprint(c, "Password:")
+				r.ReadString('\n')
+				fmt.Fprint(c, "# ")
+				r.ReadString('\n')
+				fmt.Fprint(c, "root:fixture-known-shadow:1:2:3:\r\n__END__\r\n# ")
+				r.ReadString('\n')
+				fmt.Fprint(c, "Enter the new password (minimum of 5, maximum of 8 characters), please use a combination of upper and lower case letters and numbers.")
+				r.ReadString('\n')
+			}()
+		}
+	}()
+	t.Setenv("PASSWORD_MANAGER_SYNC_BATCH_JOB", "1")
+	t.Setenv("PASSWORD_MANAGER_KEY_FILE", filepath.Join(t.TempDir(), "password.key"))
+	db := mustInitTestDB(t)
+	old := database.DB
+	database.DB = db
+	t.Cleanup(func() { database.DB = old })
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	var ids []uint
+	for _, name := range []string{"policy-first", "must-not-connect"} {
+		d := &model.Device{Name: name, IP: "127.0.0.1", Port: port, Username: "root", PasswordEnc: "root", ShadowHash: "fixture-known-shadow", Status: 1}
+		if name == "must-not-connect" {
+			d.IP = "localhost"
+		}
+		if err := db.Create(d).Error; err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, d.ID)
+	}
+	svc := NewPasswordManagerService()
+	job, err := svc.CreateBatchChangeJob(PasswordBatchChangeRequest{DeviceIDs: ids, NewPassword: "fixture-too-long", AuthPassword: ExpectedAuthPassword(time.Now())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := svc.GetJob(job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Status != jobStatusFailed || current.FailedCount != 1 || !strings.Contains(current.ErrorMessage, "5–8") || !strings.Contains(current.ErrorMessage, "重新输入") {
+		t.Fatal("policy failure not reflected in job")
+	}
+	if len(accepted) != 1 {
+		t.Fatal("later device was contacted")
+	}
+	var h model.PasswordHistory
+	if err := db.Where("job_id = ?", job.ID).First(&h).Error; err != nil {
+		t.Fatal(err)
+	}
+	if h.Status != historyStatusFail || !isEncryptedPassword(h.AfterPassword) {
+		t.Fatal("attempted password not protected in failed history")
+	}
+	sentinel := errors.New("fixture failure")
+	if err := svc.finishHistoryWithError(&h, sentinel); !errors.Is(err, sentinel) {
+		t.Fatal("history success swallowed operation error")
+	}
 }

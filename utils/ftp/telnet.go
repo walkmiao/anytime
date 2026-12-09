@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"strings"
@@ -116,35 +115,49 @@ func (t *TelnetClient) Reboot() error {
 
 // ===================== 更改密码并获取shadow字符串 =====================
 func (t *TelnetClient) ChangePasswd(password string) (string, error) {
+	old, err := t.GetShadowHash("root")
+	if err != nil {
+		return "", fmt.Errorf("读取改密前密码状态失败")
+	}
 	if err := t.sendCommand(fmt.Sprintf("passwd; echo %s", marker)); err != nil {
 		return "", fmt.Errorf("passwd命令执行失败: %v", err)
 	}
 
-	_, err := t.ReadUntil(10*time.Second, "New password:")
+	prompt, err := t.readPasswordPrompt()
 	if err != nil {
-		return "", fmt.Errorf("did not get New passwd prompt: %v", err)
+		return "", fmt.Errorf("未收到新密码提示；未提交新密码")
+	}
+	if err := ParsePasswordRule(prompt).Check(password); err != nil {
+		return "", err
+	}
+	if strings.Contains(prompt, "# ") {
+		return "", fmt.Errorf("设备未进入 passwd 改密交互")
 	}
 	if err := t.WriteLine(password); err != nil {
-		return "", fmt.Errorf("写入密码失败: %v", password)
+		return "", fmt.Errorf("写入新密码失败，状态未确认")
 	}
-
-	_, err = t.ReadUntil(10*time.Second, "Retype password:")
+	confirm, err := t.readPasswordPrompt()
 	if err != nil {
-		return "", fmt.Errorf("did not get Retype passwd prompt: %v", err)
+		return "", fmt.Errorf("未收到确认密码提示；状态未确认，请人工核对")
 	}
-
+	if !strings.Contains(strings.ToLower(confirm), "retype") {
+		return "", &PasswordRuleError{Rule: ParsePasswordRule(prompt + confirm)}
+	}
 	if err := t.WriteLine(password); err != nil {
-		return "", fmt.Errorf("再次写入密码失败: %v", err)
+		return "", fmt.Errorf("再次写入密码失败，状态未确认")
 	}
 
 	// 等待 passwd 执行结束
-	_, err = t.ReadUntil(10*time.Second, marker)
+	_, err = t.ReadUntil(10*time.Second, "\n"+marker)
 	if err != nil {
 		return "", fmt.Errorf("密码修改完成后未返回 marker: %v", err)
 	}
 
-	log.Printf("修改密码成功,准备获取shadow字符串！\n")
-	return t.GetShadowHash("root")
+	hash, err := t.GetShadowHash("root")
+	if err != nil || hash == old {
+		return "", fmt.Errorf("新密码状态未确认，请核对设备；不要直接重试")
+	}
+	return hash, nil
 }
 
 // ===================== 获取shadow字符串 =====================
@@ -155,7 +168,7 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 		return "", err
 	}
 
-	resp, err := t.ReadUntil(5*time.Second, marker)
+	resp, err := t.ReadUntil(5*time.Second, "\n"+marker)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +197,6 @@ sed -i 's#^root:[^:]*:#root:%s:#' /etc/shadow
 EOF
 `, hash)
 
-	log.Printf("要发送的cmd:【%s】\n", cmd)
 	return t.sendCommand(cmd)
 }
 
@@ -196,7 +208,6 @@ func (t *TelnetClient) sendCommand(cmd string) error {
 
 	// 给设备一点时间响应
 	time.Sleep(1 * time.Second)
-	log.Printf("执行命令【%s】成功\n!", cmd)
 	return nil
 }
 
@@ -211,10 +222,11 @@ func (t *TelnetClient) ReadUntil(timeoutDuration time.Duration, matches ...strin
 			return result.String(), fmt.Errorf("read timeout")
 		}
 
+		_ = t.conn.SetReadDeadline(deadline)
 		n, err := t.reader.Read(buf)
 		if err != nil {
 			if err == io.EOF {
-				return result.String(), nil
+				return result.String(), io.ErrUnexpectedEOF
 			}
 			return result.String(), err
 		}
@@ -222,8 +234,10 @@ func (t *TelnetClient) ReadUntil(timeoutDuration time.Duration, matches ...strin
 		if n > 0 {
 			utf8Data := buf[:n]
 			result.Write(utf8Data)
+			if result.Len() > 128*1024 {
+				return "", fmt.Errorf("设备响应超过限制")
+			}
 			resp := result.String()
-			log.Printf("recv: %q", resp)
 
 			for _, match := range matches {
 				if strings.Contains(resp, match) {

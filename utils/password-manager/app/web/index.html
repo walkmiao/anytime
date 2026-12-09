@@ -913,7 +913,7 @@
         <div class="row">
           <div class="field" style="flex:1 1 220px;">
             <label>新密码</label>
-            <input id="batchPassword" type="text" placeholder="请输入新密码">
+            <input id="batchPassword" type="password" autocomplete="new-password" placeholder="以设备规则为准，常见5–8位且包含大小写字母和数字">
           </div>
           <div class="field" style="flex:1 1 220px;">
             <label>操作人</label>
@@ -935,7 +935,7 @@
           </div>
         </div>
         <div class="toolbar">
-          <button class="btn secondary" onclick="submitBatchChange()">提交批量改密</button>
+          <button id="batchSubmit" class="btn secondary" onclick="submitBatchChange()">提交批量改密</button>
           <button class="btn ghost" onclick="clearSelection()">清空选择</button>
         </div>
       </div>
@@ -1093,7 +1093,9 @@
       renderBatchSelectionStatus();
     }
 
+    let batchRunning = false;
     function closeBatchModal() {
+      if (batchRunning) return;
       document.getElementById('batchModal').style.display = 'none';
     }
 
@@ -1547,8 +1549,9 @@
     }
 
     async function submitBatchChange() {
+      if (batchRunning) return;
       const deviceIds = Array.from(selectedDeviceIds);
-      const newPassword = document.getElementById('batchPassword').value.trim();
+      const newPassword = document.getElementById('batchPassword').value;
       const operator = document.getElementById('batchOperator').value.trim();
       const remark = document.getElementById('batchRemark').value.trim();
       const authPassword = document.getElementById('batchAuthPassword').value.trim();
@@ -1558,8 +1561,8 @@
         setStatus('batchStatus', '请先勾选要改密的设备', '#dc2626');
         return;
       }
-      if (!newPassword) {
-        setStatus('batchStatus', '新密码不能为空', '#dc2626');
+      if (!/^[\x20-\x7e]{5,128}$/.test(newPassword)) {
+        setStatus('batchStatus', '新密码需为5–128个可打印ASCII字符，实际以设备passwd规则为准；常见5–8位并包含大小写字母和数字', '#dc2626');
         return;
       }
       if (!operator) {
@@ -1571,29 +1574,46 @@
         return;
       }
 
-      setStatus('batchStatus', '正在提交批量改密...');
-      const res = await fetch('/api/password-jobs/batch-change', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          deviceIds,
-          newPassword,
-          reboot,
-          operator,
-          remark,
-          authPassword,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatus('batchStatus', data.msg || '批量改密失败', '#dc2626');
-        return;
+      batchRunning = true;
+      document.getElementById('batchSubmit').disabled = true;
+      document.getElementById('batchPassword').disabled = true;
+      try {
+        setStatus('batchStatus', '正在提交批量改密...');
+        const res = await fetch('/api/password-jobs/batch-change', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({deviceIds, newPassword, reboot, operator, remark, authPassword}),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.msg || '批量改密失败');
+        document.getElementById('batchPassword').value = '';
+        const id = data.job.ID || data.job.id;
+        // Observe the existing task only; never resubmit a password automatically.
+        for (let attempt = 0; attempt < 600; attempt++) {
+          const response = await fetch(`/api/password-jobs/${id}`);
+          if (!response.ok) throw new Error('读取任务失败，改密结果未确认，请核对设备后再操作');
+          const job = await response.json();
+          const status = job.Status || job.status;
+          if (status !== 'queued' && status !== 'running') {
+            await loadHistory(); await loadJobs();
+            if (status !== 'success') {
+              throw new Error((job.ErrorMessage || job.errorMessage || '批量改密未全部完成') + ' 请重新输入新密码，已成功设备不要重复选择。');
+            }
+            setStatus('batchStatus', '批量改密完成', '#15803d');
+            clearSelection(); batchRunning = false; closeBatchModal(); return;
+          }
+          setStatus('batchStatus', `正在逐台执行：成功 ${job.SuccessCount || 0}，失败 ${job.FailedCount || 0}；请等待设备返回规则或执行结果`);
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+        throw new Error('任务仍未确认，请查看任务记录核对设备，不要直接重新提交');
+      } catch (error) {
+        document.getElementById('batchPassword').value = '';
+        setStatus('batchStatus', error.message || '请求结果未确认，请核对设备，不要直接重试', '#dc2626');
+      } finally {
+        batchRunning = false;
+        document.getElementById('batchSubmit').disabled = false;
+        document.getElementById('batchPassword').disabled = false;
+        if (document.getElementById('batchModal').style.display !== 'none') document.getElementById('batchPassword').focus();
       }
-      setStatus('batchStatus', `任务已创建：${data.job.JobName || data.job.jobName || ''}`, '#15803d');
-      clearSelection();
-      closeBatchModal();
-      loadHistory();
-      loadJobs();
     }
 
     function applyDeviceFilters() {
@@ -1855,14 +1875,14 @@
               <div class="timeline-value">${item.Action || item.action || ''}${item.Remark || item.remark ? ` · ${item.Remark || item.remark}` : ''}</div>
             </div>
             <div class="timeline-field">
-              <div class="timeline-label">当前密码</div>
+              <div class="timeline-label">改密前登录密码</div>
               <div class="timeline-value">
                 <span class="pwd" id="before-${id}" data-hidden="1">${maskPassword(beforePassword)}</span>
                 ${beforePassword ? `<button type="button" class="btn ghost" data-password="${encodeURIComponent(beforePassword)}" onclick="toggleSecretField(${id}, this, 'before')">显示</button>` : ''}
               </div>
             </div>
             <div class="timeline-field">
-              <div class="timeline-label">改密后</div>
+              <div class="timeline-label">${statusText === 'success' ? '改密后密码' : '尝试设置值（未确认生效）'}</div>
               <div class="timeline-value">
                 <span class="pwd" id="after-${id}" data-hidden="1">${maskPassword(afterPassword)}</span>
                 ${afterPassword ? `<button type="button" class="btn ghost" data-password="${encodeURIComponent(afterPassword)}" onclick="toggleSecretField(${id}, this, 'after')">显示</button>` : ''}

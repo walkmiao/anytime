@@ -62,8 +62,8 @@ func (s *PasswordManagerService) CreateBatchChangeJob(req PasswordBatchChangeReq
 	if len(req.DeviceIDs) == 0 {
 		return nil, errors.New("deviceIds 不能为空")
 	}
-	if req.NewPassword == "" {
-		return nil, errors.New("newPassword 不能为空")
+	if len(req.NewPassword) < 5 || len(req.NewPassword) > 128 || strings.IndexFunc(req.NewPassword, func(r rune) bool { return r < 32 || r > 126 }) >= 0 {
+		return nil, errors.New("新密码需为5–128个可打印ASCII字符，实际长度与字符组合以设备passwd提示为准；常见固件要求5–8位并包含大小写字母和数字")
 	}
 	if err := ValidateAuthPassword(req.AuthPassword); err != nil {
 		return nil, err
@@ -130,11 +130,16 @@ func (s *PasswordManagerService) runBatchChange(jobID uint, req PasswordBatchCha
 	var failedCount int
 	var jobError string
 
-	for _, deviceID := range req.DeviceIDs {
+	for index, deviceID := range req.DeviceIDs {
 		if err := s.changeSingleDevice(job.ID, deviceID, req); err != nil {
 			failedCount++
 			if jobError == "" {
 				jobError = err.Error()
+			}
+			var policy *ftp.PasswordRuleError
+			if errors.As(err, &policy) {
+				jobError = fmt.Sprintf("%s 已暂停后续%d台设备，请重新输入；已成功设备不要重复选择。", policy.Error(), len(req.DeviceIDs)-index-1)
+				break
 			}
 			continue
 		}
@@ -200,6 +205,10 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 		return s.finishHistoryWithError(history, err)
 	}
 	history.BeforePassword = currentPassword
+	history.AfterPassword, err = encryptPasswordValue(req.NewPassword)
+	if err != nil {
+		return err
+	}
 	history.BeforeShadowHash = device.ShadowHash
 	if history.BeforePassword, err = encryptPasswordValue(history.BeforePassword); err != nil {
 		return s.finishHistoryWithError(history, err)
@@ -272,7 +281,10 @@ func (s *PasswordManagerService) finishHistoryWithError(history *model.PasswordH
 	history.Status = historyStatusFail
 	history.ErrorMessage = err.Error()
 	history.FinishedAt = &now
-	return s.updateHistory(history)
+	if updateErr := s.updateHistory(history); updateErr != nil {
+		return updateErr
+	}
+	return err
 }
 
 func (s *PasswordManagerService) updateHistory(history *model.PasswordHistory) error {
