@@ -93,7 +93,7 @@ func run(out, target string, clean bool) error {
 	for _, t := range targets {
 		dest := filepath.Join(out, binaryName(t.platform, t.arch))
 		fmt.Println("Building", dest)
-		cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-o", dest, ".")
+		cmd := exec.Command("go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid=", "-o", dest, ".")
 		// Replace inherited target variables rather than relying on duplicate env keys.
 		for _, entry := range os.Environ() {
 			key := strings.SplitN(entry, "=", 2)[0]

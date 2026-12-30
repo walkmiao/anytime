@@ -419,8 +419,9 @@ td .btn { min-height: var(--space-4); }
             <input id="deviceEditUsername" type="text">
           </div>
           <div class="field" style="flex:1 1 220px;">
-            <label>密码</label>
-            <input id="deviceEditPassword" type="password">
+            <label for="deviceEditPassword">设备登录密码</label>
+            <input id="deviceEditPassword" type="password" autocomplete="new-password" aria-describedby="deviceEditPasswordHelp" placeholder="留空保留原密码">
+            <p id="deviceEditPasswordHelp">填写后仅更新后台登录凭据，不修改设备端密码；留空保留原值。</p>
           </div>
         </div>
         <div class="row">
@@ -598,8 +599,8 @@ td .btn { min-height: var(--space-4); }
       document.getElementById('deviceEditLocation').value = data.Location || data.location || '';
       document.getElementById('deviceEditUsername').value = data.Username || data.username || '';
       document.getElementById('deviceEditPassword').value = '';
-      document.getElementById('deviceEditPassword').readOnly = true;
-      document.getElementById('deviceEditPassword').classList.add('readonly');
+      document.getElementById('deviceEditPassword').readOnly = false;
+      document.getElementById('deviceEditPassword').classList.remove('readonly');
       document.getElementById('deviceEditState').value = String(data.Status ?? data.status ?? 1);
       document.getElementById('deviceEditRemark').value = data.Remark || data.remark || '';
       openDeviceEditModal();
@@ -629,6 +630,8 @@ td .btn { min-height: var(--space-4); }
         showErrorModal('编辑设备', '端口必须是 1-65535 的数字');
         return;
       }
+      const password = document.getElementById('deviceEditPassword').value;
+      if (password !== '') payload.passwordEnc = password;
       const res = await fetch(`/api/devices/${id}`, {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
@@ -639,6 +642,7 @@ td .btn { min-height: var(--space-4); }
         showErrorModal('编辑设备', data.msg || '保存失败');
         return;
       }
+      document.getElementById('deviceEditPassword').value = '';
       closeDeviceEditModal();
       refreshAll();
     }

@@ -258,3 +258,11 @@ make run ARGS="--help"
 `make run` 自动根据当前系统和架构编译最新源码，再启动 `dist/` 中对应的程序，
 Windows 自动使用 `.exe`。支持 `OUT` 自定义输出目录，运行工作目录仍为项目根目录。
 不带 `ARGS` 时沿用默认 Web 启动行为。
+
+### 编译产物体积优化
+
+所有 Makefile 构建目标（含 `make run`）默认使用 `CGO_ENABLED=0`、
+`-trimpath -buildvcs=false -ldflags="-s -w -buildid="`。
+去除符号表、DWARF 调试信息、构建路径及 VCS/构建 ID 元数据，保留业务功能和普通运行时错误栈；
+代价是不适合使用 Delve 等工具进行源码级调试，且无法从二进制自动读取提交信息。
+不使用 UPX 压缩，不改变现有架构兼容范围。
