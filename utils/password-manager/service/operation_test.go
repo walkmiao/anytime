@@ -82,6 +82,9 @@ func TestOperationFaults(t *testing.T) {
 			if err := db.Where("job_id = ?", job.ID).First(&h).Error; err != nil {
 				t.Fatal(err)
 			}
+			if len(stored.DeviceProgress) != 1 || stored.GroupSize != 5 || stored.DeviceProgress[0].DeviceID != device.ID {
+				t.Fatal("missing projected device progress")
+			}
 			candidate, err := decryptPasswordValue(h.AfterPassword)
 			if err != nil || candidate != BuiltinPassword {
 				t.Fatal("builtin candidate not preserved")
@@ -101,8 +104,8 @@ func TestOperationFaults(t *testing.T) {
 			if fault == "persist" && (actual != BuiltinPassword || h.Stage != "persist" || !strings.Contains(h.ErrorMessage, "23")) {
 				t.Fatal("persistence failure lost changed password or detail")
 			}
-			if fault == "disconnect" && h.Status != "unknown" {
-				t.Fatal("disconnect reported definite failure")
+			if fault == "disconnect" && (h.Status != "changed_incomplete" || actual != BuiltinPassword) {
+				t.Fatal("independent shadow confirmation lost changed state")
 			}
 			if fault == "database" && (actual != "root" || !strings.Contains(h.ErrorMessage, "injected device write failure")) {
 				t.Fatal("database failure not preserved")

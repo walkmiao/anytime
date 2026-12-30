@@ -82,5 +82,5 @@ func (t *TelnetClient) readPasswordPrompt(description string) (string, error) {
 }
 
 var passwordConfirmPrompt = regexp.MustCompile(`(?i)(?:retype (?:new )?(?:unix )?password|re-enter (?:new )?password)\s*:`)
-var passwordChangeSuccess = regexp.MustCompile(`(?im)(?:^|[\r\n])\s*(?:password changed|passwd: password updated successfully)\s*(?:[\r\n]|$)`)
+var passwordChangeSuccess = regexp.MustCompile(`(?i)(?:password changed|passwd: password updated successfully)`)
 var passwordChangeFailure = regexp.MustCompile(`(?i)(?:authentication token manipulation error|password unchanged|passwords? (?:do not|don't) match|permission denied|bad password)`)

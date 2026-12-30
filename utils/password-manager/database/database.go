@@ -20,6 +20,12 @@ func Init() error {
 		return err
 	}
 
+	// SQLite writes are serialized; device network operations remain concurrent.
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	sqlDB.SetMaxOpenConns(1)
 	err = db.AutoMigrate(
 		&model.Device{},
 		&model.PasswordChangeJob{},

@@ -45,6 +45,24 @@ func TestChangePasswdReportsDevicePolicy(t *testing.T) {
 }
 
 func TestChangePasswdActualDevicePrompts(t *testing.T) {
+	for _, result := range []string{"\r\nPassword changed\r\n# ", "Password changed!", "prefixPassword changedSuffix", "\x1b[32mPASSWORD CHANGED\x1b[0m", "\r\nroot@KC521B:~#"} {
+		t.Run(fmt.Sprintf("result-%x", result), func(t *testing.T) { testChangePasswdActualResult(t, result, "fixture-new", false) })
+	}
+}
+
+func TestChangePasswdExplicitSuccessUnchangedShadow(t *testing.T) {
+	testChangePasswdActualResult(t, "Password changed", "fixture-old", false)
+}
+
+func TestChangePasswdPromptAloneRequiresChangedShadow(t *testing.T) {
+	testChangePasswdActualResult(t, "\r\nroot@KC521B:~#", "fixture-old", true)
+}
+
+func TestChangePasswdConfirmedWithoutReadableState(t *testing.T) {
+	testChangePasswdActualResult(t, "Password changed", "unreadable", true)
+}
+
+func testChangePasswdActualResult(t *testing.T, result, afterHash string, wantError bool) {
 	a, b := net.Pipe()
 	defer a.Close()
 	defer b.Close()
@@ -71,17 +89,36 @@ func TestChangePasswdActualDevicePrompts(t *testing.T) {
 			done <- fmt.Errorf("confirmation mismatch")
 			return
 		}
-		fmt.Fprint(b, "\r\nPassword changed\r\n# ")
+		fmt.Fprint(b, result)
 		query, _ = r.ReadString('\n')
 		end = strings.Trim(strings.TrimSpace(strings.Split(query, "; echo ")[1]), "'")
-		fmt.Fprintf(b, "root:fixture-new:1:2:3:\r\n%s\r\n# ", end)
+		if afterHash == "unreadable" {
+			fmt.Fprintf(b, "Permission denied\r\n%s\r\n# ", end)
+		} else {
+			fmt.Fprintf(b, "root:%s:1:2:3:\r\n%s\r\n# ", afterHash, end)
+		}
 		done <- nil
 	}()
 	hash, err := c.ChangePasswd("Fixture123")
+	if wantError {
+		if afterHash == "unreadable" {
+			var stateErr *PasswordChangedStateError
+			if !errors.As(err, &stateErr) {
+				t.Fatalf("missing confirmed change classification: %v", err)
+			}
+		}
+		if err == nil {
+			t.Fatal("unchanged state without success must not pass")
+		}
+		if e := <-done; e != nil {
+			t.Fatal(e)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hash != "fixture-new" {
+	if hash != afterHash {
 		t.Fatal("missing changed state")
 	}
 	if err := <-done; err != nil {

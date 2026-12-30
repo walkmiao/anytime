@@ -31,8 +31,34 @@ func TestHistorySecretsFiltered(t *testing.T) {
 		if h.AfterPassword != "" || h.BeforeShadowHash != "" || h.AfterShadowHash != "" {
 			t.Fatal("builtin or hashes exposed")
 		}
-		if (h.BeforePassword != "") != enabled {
+		if h.BeforePassword != "" {
 			t.Fatal("custom history filtering incorrect")
+		}
+	}
+}
+
+func TestRevealHistoryRequiresServerAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		enabled bool
+		body    string
+		code    int
+	}{
+		{false, `{"authPassword":"fixture","field":"before"}`, 403},
+		{true, `{"authPassword":"fixture","field":"before"}`, 403},
+		{true, `not-json`, 400},
+	} {
+		r := gin.New()
+		r.Use(PasswordOptions(tc.enabled))
+		r.POST("/history/:id/password", RevealHistoryPassword)
+		req := httptest.NewRequest("POST", "/history/1/password", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != tc.code {
+			t.Fatalf("unexpected response %d", w.Code)
+		}
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("secret responses may be cached")
 		}
 	}
 }

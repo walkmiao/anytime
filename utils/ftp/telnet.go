@@ -39,11 +39,12 @@ var (
 )
 
 type TelnetClient struct {
-	conn         net.Conn
-	reader       *bufioReader
-	writer       *bufioWriter
-	shellChecked bool
-	waitDuration time.Duration // test override; production defaults to timeout
+	conn          net.Conn
+	reader        *bufioReader
+	writer        *bufioWriter
+	loginUsername string
+	shellChecked  bool
+	waitDuration  time.Duration // test override; production defaults to timeout
 }
 
 // 关闭连接
@@ -80,36 +81,58 @@ func (t *TelnetClient) WriteLine(data string) error {
 	return nil
 }
 
-// ===================== 登录封装 =====================
+// Login prompts are case-insensitive; credentials are sent unchanged.
+var loginNamePrompt = regexp.MustCompile(`(?i)(?:^|[\r\n])[^\r\n]*\b(?:login|username)\s*:\s*$`)
+var loginPasswordPrompt = regexp.MustCompile(`(?i)(?:^|[\r\n])[^\r\n]*\bpassword\s*:\s*$`)
+var loginDenied = regexp.MustCompile(`(?i)(?:login incorrect|authentication fail(?:ed|ure)|access denied|invalid (?:password|credentials)|login failed)`)
+var terminalEscape = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+
+func loginText(text string) string {
+	return terminalEscape.ReplaceAllString(normalizeLines(text), "")
+}
+
+func shellPromptReady(text string) bool {
+	text = strings.TrimSpace(loginText(text))
+	if i := strings.LastIndex(text, "\n"); i >= 0 {
+		text = strings.TrimSpace(text[i+1:])
+	}
+	// Require the terminal symbol at the end of the last nonempty line.
+	return text != "" && strings.ContainsRune("#$>%", rune(text[len(text)-1]))
+}
+
 func (t *TelnetClient) Login(username, password string) error {
-	// 读取用户名提示
-	_, err := t.readNamedUntil(timeout, "用户名提示", "login:", "Login:", "Username:", "username:")
+	t.loginUsername = username
+	_, err := t.readExpected(timeout, "用户名提示", func(text string) bool { return loginNamePrompt.MatchString(loginText(text)) })
 	if err != nil {
-		return fmt.Errorf("did not get username prompt: %v", err)
+		return fmt.Errorf("未收到用户名提示: %w", err)
 	}
-
-	// 发送用户名
 	if err := t.WriteLine(username); err != nil {
-		return fmt.Errorf("写入用户名错误:%v", err)
+		return fmt.Errorf("写入用户名失败: %w", err)
 	}
-
-	// 读取密码提示
-	_, err = t.readNamedUntil(timeout, "登录密码提示", "Password:", "password:")
+	response, err := t.readExpected(timeout, "登录密码提示", func(text string) bool {
+		text = loginText(text)
+		return loginPasswordPrompt.MatchString(text) || loginDenied.MatchString(text) || loginNamePrompt.MatchString(text)
+	})
 	if err != nil {
-		return fmt.Errorf("did not get password prompt: %v", err)
+		return fmt.Errorf("未收到登录密码提示: %w", err)
 	}
-
-	// 发送密码
+	if loginDenied.MatchString(loginText(response)) || loginNamePrompt.MatchString(loginText(response)) {
+		return fmt.Errorf("设备拒绝登录账号，未提交密码")
+	}
 	if err := t.WriteLine(password); err != nil {
-		return fmt.Errorf("写入密码错误:%v", err)
+		return fmt.Errorf("写入登录密码失败: %w", err)
 	}
-
-	// 检查命令提示符
-	_, err = t.readNamedUntil(timeout, "登录后的命令提示符", "$ ", "# ", "> ", "% ")
+	response, err = t.readExpected(timeout, "登录后的命令提示符（末行以#等符号结尾）", func(text string) bool {
+		text = loginText(text)
+		return loginDenied.MatchString(text) || loginNamePrompt.MatchString(text) || loginPasswordPrompt.MatchString(text) || shellPromptReady(text)
+	})
 	if err != nil {
-		return fmt.Errorf("did not get command prompt: %v", err)
+		return fmt.Errorf("未确认登录完成: %w", err)
 	}
-
+	text := loginText(response)
+	if loginDenied.MatchString(text) || loginNamePrompt.MatchString(text) || loginPasswordPrompt.MatchString(text) {
+		return fmt.Errorf("登录认证失败：设备拒绝凭据或重新要求登录，请核对设备当前账号密码")
+	}
 	return nil
 }
 
@@ -158,24 +181,61 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	}
 
 	// Wait for the device's explicit result, never replay the mutation.
-	result, err := t.readExpected(timeout, "passwd执行结果（Password changed）", func(text string) bool {
-		return passwordChangeSuccess.MatchString(normalizeLines(text)) || passwordChangeFailure.MatchString(text)
+	result, err := t.readExpected(timeout, "passwd执行结果或返回shell提示符", func(text string) bool {
+		text = loginText(text)
+		return passwordChangeSuccess.MatchString(text) || passwordChangeFailure.MatchString(text) || shellPromptReady(text)
 	})
 	if err != nil {
-		return "", fmt.Errorf("已提交两次密码，改密结果未知，未自动重试: %w", err)
+		// The old session may still be inside passwd. Never send a query there.
+		hash, checkErr := t.readShadowOnNewConnection(password)
+		if checkErr == nil && hash != old {
+			return hash, nil
+		}
+		return "", fmt.Errorf("已提交两次密码，改密结果未知，未自动重试；独立连接状态核对未确认变化: %w", err)
 	}
 	if passwordChangeFailure.MatchString(result) {
 		return "", fmt.Errorf("设备返回passwd失败，密码状态未确认，请核对设备")
 	}
-
+	confirmed := passwordChangeSuccess.MatchString(loginText(result))
 	hash, err := t.GetShadowHash("root")
 	if err != nil {
+		if confirmed {
+			return "", &PasswordChangedStateError{Err: err}
+		}
 		return "", fmt.Errorf("读取改密后状态失败，结果未知: %w", err)
 	}
-	if hash == old {
+	if hash == old && !confirmed {
 		return "", fmt.Errorf("新密码状态未确认，请核对设备；不要直接重试")
 	}
+
 	return hash, nil
+}
+
+// PasswordChangedStateError preserves confirmed mutation when persistence data is unavailable.
+type PasswordChangedStateError struct{ Err error }
+
+func (e *PasswordChangedStateError) Error() string {
+	return "设备已报告改密成功，但读取持久化状态失败，未重启: " + e.Err.Error()
+}
+func (e *PasswordChangedStateError) Unwrap() error { return e.Err }
+
+func (t *TelnetClient) readShadowOnNewConnection(password string) (string, error) {
+	if t.loginUsername == "" {
+		return "", fmt.Errorf("没有已登录账号，无法独立核对")
+	}
+	host, port, err := net.SplitHostPort(t.conn.RemoteAddr().String())
+	if err != nil {
+		return "", err
+	}
+	c, err := NewTelnetClient(host, port)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	if err := c.Login(t.loginUsername, password); err != nil {
+		return "", err
+	}
+	return c.GetShadowHash("root")
 }
 
 // ===================== 获取shadow字符串 =====================

@@ -160,39 +160,33 @@ func (s *PasswordManagerService) runBatchChange(jobID uint, req PasswordBatchCha
 	var failedCount int
 	var jobError string
 
-	for index, deviceID := range req.DeviceIDs {
-		if err := s.changeSingleDevice(job.ID, deviceID, req); err != nil {
+	runDeviceGroups(req.DeviceIDs, func(deviceID uint) error {
+		return s.changeSingleDevice(job.ID, deviceID, req)
+	}, func(deviceID uint, err error) bool {
+		pause := false
+		if err != nil {
 			failedCount++
 			if jobError == "" {
 				jobError = fmt.Sprintf("设备 %d: %v", deviceID, err)
 			}
-			job.FailedCount = failedCount
-			job.SuccessCount = successCount
-			if e := s.jobRepo.Update(job); e != nil {
-				slog.Error("save job progress failed", "job_id", jobID, "error", e)
-				jobError += "；保存任务进度失败，请核对历史"
-				break
-			}
 			var policy *ftp.PasswordRuleError
-			if errors.As(err, &policy) {
-				jobError = fmt.Sprintf("%s 已暂停后续%d台设备，请重新输入；已成功设备不要重复选择。", policy.Error(), len(req.DeviceIDs)-index-1)
-				break
-			}
 			var unresolved int64
-			if e := database.DB.Model(&model.PasswordHistory{}).Where("job_id = ? AND device_id = ? AND status IN ?", jobID, deviceID, []string{"unknown", "changed_incomplete"}).Count(&unresolved).Error; e != nil || unresolved > 0 {
-				jobError += "；已暂停后续设备，请先核对"
-				break
-			}
-			continue
+			queryErr := database.DB.Model(&model.PasswordHistory{}).Where("job_id = ? AND device_id = ? AND status IN ?", jobID, deviceID, []string{"unknown", "changed_incomplete"}).Count(&unresolved).Error
+			pause = errors.As(err, &policy) || queryErr != nil || unresolved > 0
+		} else {
+			successCount++
 		}
-		successCount++
-		job.SuccessCount = successCount
-		job.FailedCount = failedCount
+		job.SuccessCount, job.FailedCount = successCount, failedCount
 		if e := s.jobRepo.Update(job); e != nil {
-			jobError = "保存任务进度失败，请核对历史"
-			break
+			slog.Error("save job progress failed", "job_id", jobID, "error", e)
+			jobError += "；保存任务进度失败，请核对历史"
+			pause = true
 		}
-	}
+		if pause {
+			jobError += "；本组其余设备完成后暂停，后续组未启动，请核对历史并重新输入，勿重复选择已成功设备"
+		}
+		return pause
+	})
 
 	finishedAt := time.Now()
 	job.SuccessCount = successCount
@@ -308,7 +302,9 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 		return fail(err)
 	}
 	newShadowHash, err := client.ChangePasswd(req.NewPassword)
-	if err != nil {
+	var stateErr *ftp.PasswordChangedStateError
+	confirmedWithoutState := errors.As(err, &stateErr)
+	if err != nil && !confirmedWithoutState {
 		var policy *ftp.PasswordRuleError
 		if errors.As(err, &policy) {
 			history.Status = historyStatusFail
@@ -330,6 +326,9 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 	if err := s.deviceRepo.Update(device); err != nil {
 		return fail(fmt.Errorf("设备已改密，后台保存失败，请使用历史尝试值核对: %w", err))
 	}
+	if confirmedWithoutState {
+		return fail(stateErr)
+	}
 	if err := stage("persist"); err != nil {
 		return fail(err)
 	}
@@ -348,6 +347,7 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 		if err := stage("reboot"); err != nil {
 			return fail(err)
 		}
+		slog.Info("即将向设备发送reboot命令，设备可能短暂离线，随后验证新密码登录", "job_id", jobID, "device_id", deviceID, "history_id", history.ID)
 		if err := client.Reboot(); err != nil {
 			return fail(fmt.Errorf("改密与持久化已完成，重启发送失败: %w", err))
 		}
@@ -380,7 +380,14 @@ func (s *PasswordManagerService) updateHistory(history *model.PasswordHistory) e
 }
 
 func (s *PasswordManagerService) GetJob(id uint) (*model.PasswordChangeJob, error) {
-	return s.jobRepo.GetByID(id)
+	job, err := s.jobRepo.GetByID(id)
+	if err != nil {
+		return nil, err
+	}
+	// Explicit projection: never expose credential or shadow columns in progress responses.
+	err = database.DB.Model(&model.PasswordHistory{}).Select("device_id, ip, stage, status, error_message").Where("job_id = ?", id).Order("id").Scan(&job.DeviceProgress).Error
+	job.GroupSize = batchGroupSize
+	return job, err
 }
 
 func (s *PasswordManagerService) ListJobs(page, pageSize int) ([]model.PasswordChangeJob, int64, error) {

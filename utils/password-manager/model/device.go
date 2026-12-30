@@ -33,7 +33,18 @@ func (Device) TableName() string {
 	return "devices"
 }
 
+type DeviceProgress struct {
+	DeviceID     uint
+	IP           string
+	Stage        string
+	Status       string
+	ErrorMessage string
+}
+
 type PasswordChangeJob struct {
+	GroupSize      int              `gorm:"-"`
+	DeviceProgress []DeviceProgress `gorm:"-"`
+
 	ID uint `gorm:"primaryKey"`
 
 	JobName         string `gorm:"type:text"`

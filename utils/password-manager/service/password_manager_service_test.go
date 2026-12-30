@@ -383,11 +383,11 @@ func TestPasswordManagerService_PolicyFailureStopsBatchAndReturnsError(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.Status != jobStatusFailed || current.FailedCount != 1 || !strings.Contains(current.ErrorMessage, "5–8") || !strings.Contains(current.ErrorMessage, "重新输入") {
+	if current.Status != jobStatusFailed || current.FailedCount != 2 || !strings.Contains(current.ErrorMessage, "5–8") || !strings.Contains(current.ErrorMessage, "重新输入") {
 		t.Fatal("policy failure not reflected in job")
 	}
-	if len(accepted) != 1 {
-		t.Fatal("later device was contacted")
+	if len(accepted) != 2 {
+		t.Fatal("started group did not finish")
 	}
 	var h model.PasswordHistory
 	if err := db.Where("job_id = ?", job.ID).First(&h).Error; err != nil {

@@ -107,6 +107,17 @@ td .btn { min-height: var(--space-4); }
     .debug-panel summary:focus-visible { outline: 3px solid var(--text); }
     .debug-panel summary:active { color: var(--text); }
     @media (max-width: 600px) { .batch-fields { grid-template-columns: minmax(0, 1fr); } .batch-sheet .modal-head, .batch-sheet .modal-body { padding: var(--space-2); } .batch-actions { flex-wrap: wrap; } }
+ .batch-progress { width: 100%; accent-color: var(--primary); }
+ .batch-device-list { padding-left: var(--space-3); max-height: var(--page-width); overflow-wrap: anywhere; }
+ .batch-device-list li { padding-block: var(--space-1); }
+ .timeline-shell { position: relative; padding-left: var(--space-3); }
+ .timeline-item { position: relative; border-left: var(--space-1) solid var(--primary); border-radius: var(--radius-panel); margin-bottom: var(--space-3); }
+ .timeline-password { background: var(--surface-soft); padding: var(--space-2); border-radius: var(--radius-panel); }
+ .timeline-password span { overflow-wrap: anywhere; }
+ .timeline-error { color: var(--danger); }
+ .timeline-head { justify-content: space-between; }
+ .batch-device-list { list-style: none; padding: 0; }
+ .batch-device-list li { background: var(--surface-soft); margin-block: var(--space-1); padding: var(--space-2); border-radius: var(--radius-panel); }
 </style>
 </head>
 <body>
@@ -303,7 +314,7 @@ td .btn { min-height: var(--space-4); }
 
         <div class="history-panel" id="historyPanel">
           <div class="toolbar" style="justify-content:space-between;align-items:center;">
-            <h2 style="margin:0;font-size:16px;">修改历史</h2>
+            <h2>KC521B 密码时间线</h2>
             <button class="btn ghost" onclick="closeDeviceHistoryPanel()">关闭</button>
           </div>
           <div class="row">
@@ -324,7 +335,9 @@ td .btn { min-height: var(--space-4); }
             <button class="btn secondary" onclick="loadHistory()">查询历史</button>
             <button class="btn ghost" onclick="loadHistory(true)">仅看当前设备</button>
           </div>
+          <p class="timeline-meta">按操作时间倒序追溯。目标密码不等于已生效密码；未确认记录请结合设备验证。系统之外的人工修改无法追溯。</p>
           <div class="timeline-shell" id="historyTimeline"></div>
+          <div class="toolbar"><button class="btn secondary" id="historyPrev" onclick="changeHistoryPage(-1)">较新记录</button><span id="historyPageLabel"></span><button class="btn secondary" id="historyNext" onclick="changeHistoryPage(1)">更早记录</button></div>
           <div class="status" id="historyStatus"></div>
         </div>
       </div>
@@ -357,7 +370,13 @@ td .btn { min-height: var(--space-4); }
           <div class="field batch-wide"><label for="batchRemark">维护备注（选填）</label><input id="batchRemark" type="text" placeholder="记录本次维护原因，便于后续查询"></div>
         </div>
         <label class="batch-reboot" for="batchReboot"><input id="batchReboot" type="checkbox" checked><span><strong>改密后重启设备</strong><small>默认启用。设备重启期间会短暂离线，请等待验证结果。</small></span></label>
-        <section class="batch-feedback" aria-label="执行结果"><h4>执行反馈</h4><div class="status" id="batchStatus" role="status" aria-live="polite" tabindex="-1">准备就绪，提交后将在此显示进度与结果。</div></section>
+        <section class="batch-feedback" aria-label="执行结果"><h4>执行反馈</h4><div class="status" id="batchStatus" role="status" aria-live="polite" tabindex="-1">准备就绪，提交后将在此显示进度与结果。</div>
+          <div id="batchExecution" hidden>
+            <p id="batchGroupSummary"></p>
+            <label for="batchProgress">设备处理进度（含失败，不代表全部改密成功）</label>
+            <progress class="batch-progress" id="batchProgress" max="1" value="0"></progress>
+            <ol class="batch-device-list" id="batchDeviceProgress" aria-label="逐台执行状态"></ol>
+          </div></section>
         <div class="batch-actions"><button id="batchClear" class="btn ghost" onclick="clearSelection()">清空选择</button><button id="batchSubmit" class="btn secondary" onclick="submitBatchChange()">提交批量改密</button></div>
       </div>
     </div>
@@ -517,7 +536,8 @@ td .btn { min-height: var(--space-4); }
       document.getElementById('batchModal').style.display = 'flex';
       if (!batchRunning && !observedBatchJob) {
         document.getElementById('batchReboot').checked = true;
-        setStatus('batchStatus', '准备就绪，提交后将在此显示进度与结果。');
+        setStatus('batchStatus', '准备就绪，每组最多5台并行；本组结束后执行下一组。');
+        document.getElementById('batchExecution').hidden = true;
       }
       renderBatchSelectionStatus();
       document.getElementById('batchOperator').focus();
@@ -992,6 +1012,30 @@ td .btn { min-height: var(--space-4); }
       window.location = '/api/devices/import-template';
     }
 
+    function renderBatchExecution(job) {
+      const ids = JSON.parse(job.TargetDeviceIDs || '[]');
+      const rows = new Map((job.DeviceProgress || []).map(row => [row.DeviceID, row]));
+      const active = job.Status === 'queued' || job.Status === 'running';
+      const terminal = row => row.Status === 'success' || row.Status === 'failed' || Boolean(row.ErrorMessage);
+      const done = (job.SuccessCount || 0) + (job.FailedCount || 0);
+      const groups = Math.ceil(ids.length / 5);
+      const startedIndex = ids.reduce((last, id, index) => rows.has(id) ? index : last, -1);
+      const current = Math.min(groups, Math.floor(Math.max(0, startedIndex) / 5) + 1);
+      document.getElementById('batchExecution').hidden = false;
+      document.getElementById('batchGroupSummary').textContent = `任务 #${job.ID}：${active ? `当前第 ${current}/${groups} 组` : '执行已结束'}，每组最多5台并行。成功 ${job.SuccessCount || 0}，未完成/失败 ${job.FailedCount || 0}，未执行 ${job.SkippedCount || 0}。`;
+      const progress = document.getElementById('batchProgress');
+      progress.max = Math.max(ids.length, 1); progress.value = done;
+      const stages = {connect:'连接设备',login:'登录',read_before:'读取改密前状态',change_password:'修改密码',save_device:'保存新密码',persist:'持久化',verify_login:'新密码登录验证',reboot:'发送重启命令，设备将短暂离线',verify_after_reboot:'等待重启后验证',complete:'完成'};
+      const statuses = {success:'成功',failed:'失败',unknown:'结果待核对',changed_incomplete:'已改密，后续未完成',running:'执行中'};
+      const list = document.getElementById('batchDeviceProgress');
+      list.replaceChildren(...ids.map((id, index) => {
+        const row = rows.get(id); const li = document.createElement('li');
+        const state = row ? (terminal(row) ? statuses[row.Status] || row.Status : '执行中') : active ? '等待执行' : '未执行';
+        li.textContent = `第 ${Math.floor(index / 5) + 1} 组 / 设备 ${id}${row && row.IP ? ` (${row.IP})` : ''}：${state}${row ? `，${stages[row.Stage] || row.Stage}` : ''}${row && row.ErrorMessage ? `；${row.ErrorMessage}` : ''}`;
+        return li;
+      }));
+    }
+
     async function submitBatchChange() {
       if (batchRunning) return;
       const deviceIds = Array.from(selectedDeviceIds);
@@ -1042,6 +1086,7 @@ td .btn { min-height: var(--space-4); }
           const response = await fetch(`/api/password-jobs/${id}`);
           if (!response.ok) throw new Error('读取任务失败，改密结果未确认，请核对设备后再操作');
           const job = await response.json();
+          renderBatchExecution(job);
           const status = job.Status || job.status;
           if (status !== 'queued' && status !== 'running') {
             observedBatchJob = null;
@@ -1051,9 +1096,9 @@ td .btn { min-height: var(--space-4); }
             }
             setStatus('listStatus', '改密成功', '#15803d');
             setStatus('batchStatus', '改密成功', '#15803d');
-            clearSelection(); batchRunning = false; closeBatchModal(); return;
+            clearSelection(); batchRunning = false; return;
           }
-          setStatus('batchStatus', `正在逐台执行：成功 ${job.SuccessCount || 0}，失败 ${job.FailedCount || 0}；任务 #${id}；请等待设备返回规则或执行结果`);
+          setStatus('batchStatus', `正在分组并发执行（每组最多5台）：成功 ${job.SuccessCount || 0}，失败 ${job.FailedCount || 0}；任务 #${id}；请等待设备返回规则或执行结果`);
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
         throw new Error('任务仍未确认，请查看任务记录核对设备，不要直接重新提交');
@@ -1149,23 +1194,20 @@ td .btn { min-height: var(--space-4); }
     async function toggleSecretFieldAsync(id, button, field) {
       const el = document.getElementById(`${field}-${id}`);
       if (!el) return;
-      const password = decodeURIComponent(button.dataset.password || '');
-      const isHidden = el.dataset.hidden === '1';
-      if (isHidden) {
-        const authPassword = await openAuthModal('查看历史密码');
-        if (!authPassword) return;
-        if (!isAuthPasswordValid(authPassword)) {
-          showErrorModal('鉴定失败', '鉴定密码错误');
-          return;
-        }
-        el.textContent = password || '';
-        el.dataset.hidden = '0';
-        button.textContent = '隐藏';
-      } else {
-        el.textContent = maskPassword(password || '');
-        el.dataset.hidden = '1';
-        button.textContent = '显示';
+      if (el.dataset.hidden === '0') {
+        el.textContent = '••••••••'; el.dataset.hidden = '1'; button.textContent = '查看密码'; return;
       }
+      const authPassword = await openAuthModal('查看历史密码');
+      if (!authPassword) return;
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/password-history/${id}/password`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({authPassword,field:field === 'before' ? 'before' : 'after'})});
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.msg || '无法读取密码');
+        el.textContent = data.password || '未记录'; el.dataset.hidden = '0'; button.textContent = '隐藏密码';
+        setTimeout(() => { if (el.isConnected) {el.textContent='••••••••'; el.dataset.hidden='1'; button.textContent='查看密码';}}, 30000);
+      } catch (error) { showErrorModal('无法查看', error.message); }
+      finally { button.disabled = false; }
     }
 
     function fmtTime(value) {
@@ -1276,11 +1318,16 @@ td .btn { min-height: var(--space-4); }
       setStatus('listStatus', `共 ${lastTotal} 条，当前第 ${currentPage} 页`);
     }
 
+    let historyPage = 1;
+    let historyFilter = '';
+    function changeHistoryPage(delta) { historyPage = Math.max(1, historyPage + delta); loadHistory(); }
+    function escapeHistory(value) { const el=document.createElement('span'); el.textContent=String(value ?? ''); return el.innerHTML.replaceAll('"','&quot;').replaceAll("'",'&#39;'); }
     async function loadHistory(keepPanelOpen = false) {
       const inputDeviceId = document.getElementById('historyDeviceId').value.trim();
       const deviceId = inputDeviceId || currentHistoryDeviceId;
       const query = new URLSearchParams();
-      query.set('page', '1');
+      if (historyFilter !== String(deviceId)) { historyPage=1; historyFilter=String(deviceId); }
+      query.set('page', String(historyPage));
       query.set('pageSize', '20');
       if (deviceId) {
         query.set('deviceId', deviceId);
@@ -1294,49 +1341,30 @@ td .btn { min-height: var(--space-4); }
       }
       const timeline = document.getElementById('historyTimeline');
       timeline.innerHTML = '';
-      (data.list || []).forEach((item) => {
-        const id = item.ID || item.id || '';
-        const errorMessage = item.ErrorMessage || item.errorMessage || '';
-        const beforePassword = item.BeforePassword || item.beforePassword || '';
-        const afterPassword = item.AfterPassword || item.afterPassword || '';
-        const deviceHistoryId = item.DeviceID || item.deviceID || '';
-        const operator = item.Operator || item.operator || '';
-        const actionIP = item.ActionIP || item.actionIP || '';
-        const createdAt = fmtTime(item.CreatedAt || item.createdAt || '');
-        const finishedAt = fmtTime(item.FinishedAt || item.finishedAt || '');
-        const title = `${item.Action || item.action || 'unknown'} · ${item.Status || item.status || ''}`;
-        const statusText = (item.Status || item.status || '').toLowerCase();
-        const statusTag = deviceStatusLabel(statusText);
-        const historyItem = document.createElement('div');
-        historyItem.className = 'timeline-item';
-        historyItem.innerHTML = `
-          <div class="timeline-dot"></div>
-          <div class="timeline-head">
-            <div class="timeline-title">#${id} ${title}</div>
-            <div class="tag">${statusTag}</div>
-            <div class="timeline-meta">操作人：${operator || '未填写'}</div>
-            <div class="timeline-meta">操作IP：${actionIP || '未填写'}</div>
-            <div class="timeline-meta">设备 ID：${deviceHistoryId}，阶段：${item.Stage || '--'}</div>
-            <div class="timeline-meta">创建：${createdAt || '-'}</div>
-            <div class="timeline-meta">完成：${finishedAt || '-'}</div>
-          </div>
+      (data.list || []).forEach(item => {
+        const id = Number(item.ID); const state = item.Status || '';
+        const confirmed = state === 'success' || state === 'changed_incomplete';
+        const outcome = state === 'success' ? '已完成验证' : state === 'changed_incomplete' ? '已改密，后续未完成' : state === 'unknown' ? '结果未知，需核对' : state === 'running' ? '执行中' : '未确认改密成功';
+        const entry = document.createElement('article'); entry.className='timeline-item';
+        entry.innerHTML = `
+          <header class="timeline-head"><strong class="timeline-title">${escapeHistory(item.Action === 'rollback' ? '密码回退' : '密码修改')} #${id}</strong><span class="tag">${outcome}</span></header>
+          <p class="timeline-meta">设备 ${Number(item.DeviceID)} / ${escapeHistory(item.IP)} / ${escapeHistory(item.Username)}</p>
           <div class="timeline-body">
-            <div class="timeline-field">
-              <div class="timeline-label">设备信息</div>
-              <div class="timeline-value">ID ${item.DeviceID || item.deviceID || ''} · ${item.IP || item.ip || ''} · ${item.Username || item.username || ''}</div>
-            </div>
-            <div class="timeline-field">
-              <div class="timeline-label">动作 / 备注</div>
-              <div class="timeline-value">${item.Action || item.action || ''}${item.Remark || item.remark ? ` · ${item.Remark || item.remark}` : ''}</div>
-            </div>
+            <div><div class="timeline-label">发起时间</div><time>${escapeHistory(fmtTime(item.CreatedAt))}</time></div>
+            <div><div class="timeline-label">结束时间（非精确生效时间）</div><time>${escapeHistory(fmtTime(item.FinishedAt)) || '尚未结束'}</time></div>
+            <div class="timeline-password"><div class="timeline-label">改前记录密码</div><span id="before-${id}" data-hidden="1">••••••••</span>${allowCustomPassword ? `<button class="btn ghost" onclick="toggleSecretField(${id},this,'before')">查看密码</button>` : '<span class="timeline-meta">不回显</span>'}</div>
+            <div class="timeline-password"><div class="timeline-label">${confirmed ? '已确认的新密码' : '本次尝试的目标密码'}</div><span id="after-${id}" data-hidden="1">••••••••</span>${allowCustomPassword ? `<button class="btn ghost" onclick="toggleSecretField(${id},this,'after')">查看密码</button>` : '<span class="timeline-meta">不回显</span>'}</div>
           </div>
-          <div class="timeline-actions">
-            ${canRollback(item) ? `<button class="btn secondary" onclick="rollbackHistory(${id})">回退</button>` : ''}
-            ${errorMessage ? `<button type="button" class="btn ghost" data-error-title="历史错误信息" data-error-message="${encodeURIComponent(errorMessage)}">错误信息</button>` : ''}
-          </div>
-        `;
-        timeline.appendChild(historyItem);
+          <p class="timeline-meta">操作人：${escapeHistory(item.Operator) || '未填写'} / 来源：${escapeHistory(item.ActionIP) || '未记录'} / 最后阶段：${escapeHistory(item.Stage) || '未记录'}</p>
+          ${item.Remark ? `<p>${escapeHistory(item.Remark)}</p>` : ''}
+          ${item.ErrorMessage ? `<p class="timeline-error">${escapeHistory(item.ErrorMessage)}</p>` : ''}
+          <div class="timeline-actions">${canRollback(item) ? `<button class="btn secondary" onclick="rollbackHistory(${id})">回退至改前密码</button>` : ''}</div>`;
+        timeline.appendChild(entry);
       });
+      if (!(data.list || []).length) { const empty=document.createElement('p'); empty.textContent='暂无记录。设备改密后将在此形成可追溯节点。'; timeline.appendChild(empty); }
+      document.getElementById('historyPrev').disabled = historyPage <= 1;
+      document.getElementById('historyNext').disabled = historyPage * 20 >= (data.total || 0);
+      document.getElementById('historyPageLabel').textContent = `第 ${historyPage} 页 / 共 ${data.total || 0} 条`;
       setStatus('historyStatus', `共 ${data.total || 0} 条历史记录`);
       if (keepPanelOpen) {
         document.getElementById('historyPanel').classList.add('active');
