@@ -51,7 +51,9 @@ func TestChangePasswdActualDevicePrompts(t *testing.T) {
 }
 
 func TestChangePasswdExplicitSuccessUnchangedShadow(t *testing.T) {
-	testChangePasswdActualResult(t, "Password changed", "fixture-old", false)
+	for _, result := range []string{"Password changed", "Password  changed", "PASSWORD\tCHANGED"} {
+		t.Run(fmt.Sprintf("result-%x", result), func(t *testing.T) { testChangePasswdActualResult(t, result, "fixture-old", false) })
+	}
 }
 
 func TestChangePasswdPromptAloneRequiresChangedShadow(t *testing.T) {

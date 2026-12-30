@@ -149,10 +149,6 @@ func RevealHistoryPassword(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"msg": "请求格式错误"})
 		return
 	}
-	if !customPasswordEnabled(c) {
-		c.JSON(http.StatusForbidden, gin.H{"msg": "密码查看未启用，请使用 --password 启动"})
-		return
-	}
 	if err := service.ValidateAuthPassword(req.AuthPassword); err != nil {
 		c.JSON(http.StatusForbidden, gin.H{"msg": "鉴定密码错误"})
 		return
@@ -174,10 +170,6 @@ func RevealHistoryPassword(c *gin.Context) {
 	password := h.BeforePassword
 	if req.Field == "after" {
 		password = h.AfterPassword
-	}
-	if password == service.BuiltinPassword {
-		c.JSON(http.StatusForbidden, gin.H{"msg": "内置密码不回显"})
-		return
 	}
 	c.JSON(http.StatusOK, gin.H{"password": password})
 }

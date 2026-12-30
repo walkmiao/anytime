@@ -1,12 +1,19 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
 	"net/http/httptest"
+	"password-manager/database"
 	"password-manager/model"
 	"password-manager/service"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultRejectsCustomPassword(t *testing.T) {
@@ -59,6 +66,51 @@ func TestRevealHistoryRequiresServerAuthorization(t *testing.T) {
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("secret responses may be cached")
+		}
+	}
+}
+
+func TestAuthenticatedPasswordRevealInBothModes(t *testing.T) {
+	old := database.DB
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.DB = db
+	t.Cleanup(func() { database.DB = old; conn, _ := db.DB(); conn.Close() })
+	if err := db.AutoMigrate(&model.Device{}, &model.PasswordHistory{}); err != nil {
+		t.Fatal(err)
+	}
+	device := model.Device{PasswordEnc: service.BuiltinPassword}
+	history := model.PasswordHistory{BeforePassword: "fixture-before", AfterPassword: service.BuiltinPassword}
+	if err := db.Create(&device).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&history).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		r := gin.New()
+		r.Use(PasswordOptions(enabled))
+		r.POST("/devices/:id/password", GetDevicePassword)
+		r.POST("/history/:id/password", RevealHistoryPassword)
+		for _, tc := range []struct{ url, field, want string }{
+			{fmt.Sprintf("/devices/%d/password", device.ID), "", service.BuiltinPassword},
+			{fmt.Sprintf("/history/%d/password", history.ID), "before", "fixture-before"},
+			{fmt.Sprintf("/history/%d/password", history.ID), "after", service.BuiltinPassword},
+		} {
+			body, _ := json.Marshal(map[string]string{"authPassword": service.ExpectedAuthPassword(time.Now()), "field": tc.field})
+			req := httptest.NewRequest("POST", tc.url, bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			var got struct {
+				Password string `json:"password"`
+			}
+			json.Unmarshal(w.Body.Bytes(), &got)
+			if w.Code != 200 || got.Password != tc.want || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("authenticated reveal failed")
+			}
 		}
 	}
 }

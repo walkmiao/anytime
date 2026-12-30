@@ -25,6 +25,7 @@ func RegisterDeviceRouter(r *gin.Engine) {
 	group.GET("", ListDevice)
 
 	group.GET("/:id/password", GetDevicePassword)
+	group.POST("/:id/password", GetDevicePassword)
 	group.GET("/:id", GetDevice)
 
 	group.PUT("/:id", UpdateDevice)
@@ -183,8 +184,20 @@ func GetDevice(c *gin.Context) {
 }
 
 func GetDevicePassword(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id64, _ := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err := service.ValidateAuthPassword(c.DefaultQuery("authPassword", "")); err != nil {
+	authPassword := c.DefaultQuery("authPassword", "")
+	if c.Request.Method == http.MethodPost {
+		var req struct {
+			AuthPassword string `json:"authPassword"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"msg": "请求格式错误"})
+			return
+		}
+		authPassword = req.AuthPassword
+	}
+	if err := service.ValidateAuthPassword(authPassword); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"msg": err.Error()})
 		return
 	}
@@ -195,10 +208,6 @@ func GetDevicePassword(c *gin.Context) {
 		return
 	}
 
-	if device.PasswordEnc == service.BuiltinPassword || !customPasswordEnabled(c) {
-		c.JSON(http.StatusForbidden, gin.H{"msg": "当前模式不显示设备密码"})
-		return
-	}
 	c.JSON(http.StatusOK, gin.H{
 		"password": device.PasswordEnc,
 	})

@@ -29,11 +29,16 @@ func TestPasswordOptionRendering(t *testing.T) {
 		if strings.Contains(text, `id="batchModeGroup"`) != enabled {
 			t.Fatal("mode group does not match option")
 		}
-		if !strings.Contains(text, `id="batchReboot" type="checkbox" checked`) {
-			t.Fatal("reboot must be checked by default")
+		if strings.Contains(text, `id="batchReboot" type="checkbox" checked`) || !strings.Contains(text, "document.getElementById('batchReboot').checked = false;") {
+			t.Fatal("reboot must be unchecked by default and on reopen")
 		}
 		if !strings.Contains(text, `<details class="section-bar debug-panel" id="debugPanel">`) {
 			t.Fatal("debug panel must be collapsed by default")
+		}
+		for _, fragment := range []string{"当前记录密码", "不会修改设备端密码", "togglePassword(${id}, this)", "toggleSecretField(${id},this,'before')", "toggleSecretField(${id},this,'after')"} {
+			if !strings.Contains(text, fragment) {
+				t.Fatal("missing credential UI")
+			}
 		}
 		// Optional export for isolated browser fixture tests, never a business server.
 		if dir := os.Getenv("KC_RENDER_FIXTURE_DIR"); dir != "" {

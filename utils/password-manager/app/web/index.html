@@ -302,6 +302,7 @@ td .btn { min-height: var(--space-4); }
                 <th scope="col">设备位置</th>
                 <th scope="col">状态</th>
                 <th scope="col">在线</th>
+                <th scope="col">当前记录密码</th>
                 <th scope="col">操作</th>
               </tr>
             </thead>
@@ -369,7 +370,7 @@ td .btn { min-height: var(--space-4); }
           <div class="field"><label for="batchAuthPassword">鉴定密码（必填）</label><input id="batchAuthPassword" type="password" autocomplete="current-password" placeholder="请输入鉴定密码"></div>
           <div class="field batch-wide"><label for="batchRemark">维护备注（选填）</label><input id="batchRemark" type="text" placeholder="记录本次维护原因，便于后续查询"></div>
         </div>
-        <label class="batch-reboot" for="batchReboot"><input id="batchReboot" type="checkbox" checked><span><strong>改密后重启设备</strong><small>默认启用。设备重启期间会短暂离线，请等待验证结果。</small></span></label>
+        <label class="batch-reboot" for="batchReboot"><input id="batchReboot" type="checkbox"><span><strong>改密后重启设备</strong><small>默认不重启。仅在主动勾选后重启，届时设备会短暂离线，请等待验证结果。</small></span></label>
         <section class="batch-feedback" aria-label="执行结果"><h4>执行反馈</h4><div class="status" id="batchStatus" role="status" aria-live="polite" tabindex="-1">准备就绪，提交后将在此显示进度与结果。</div>
           <div id="batchExecution" hidden>
             <p id="batchGroupSummary"></p>
@@ -438,9 +439,9 @@ td .btn { min-height: var(--space-4); }
             <input id="deviceEditUsername" type="text">
           </div>
           <div class="field" style="flex:1 1 220px;">
-            <label for="deviceEditPassword">设备登录密码</label>
-            <input id="deviceEditPassword" type="password" autocomplete="new-password" aria-describedby="deviceEditPasswordHelp" placeholder="留空保留原密码">
-            <p id="deviceEditPasswordHelp">填写后仅更新后台登录凭据，不修改设备端密码；留空保留原值。</p>
+            <label for="deviceEditPassword">当前登录密码（仅纠正后台记录）</label>
+            <input id="deviceEditPassword" type="password" autocomplete="current-password" aria-describedby="deviceEditPasswordHelp" placeholder="留空保留原密码">
+            <p id="deviceEditPasswordHelp">仅在后台记错或设备已被人工改密时填写实际当前密码。这里仅纠正后台登录凭据，不会修改设备端密码；真正改密请使用“批量改密”。留空保留原值。</p>
           </div>
         </div>
         <div class="row">
@@ -535,7 +536,7 @@ td .btn { min-height: var(--space-4); }
     function openBatchModal() {
       document.getElementById('batchModal').style.display = 'flex';
       if (!batchRunning && !observedBatchJob) {
-        document.getElementById('batchReboot').checked = true;
+        document.getElementById('batchReboot').checked = false;
         setStatus('batchStatus', '准备就绪，每组最多5台并行；本组结束后执行下一组。');
         document.getElementById('batchExecution').hidden = true;
       }
@@ -1160,7 +1161,7 @@ td .btn { min-height: var(--space-4); }
           showErrorModal('鉴定失败', '鉴定密码错误');
           return;
         }
-        const res = await fetch(`/api/devices/${id}/password?authPassword=${encodeURIComponent(authPassword)}`);
+        const res = await fetch(`/api/devices/${id}/password`, {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({authPassword})});
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           showErrorModal('获取密码失败', data.msg || '获取密码失败');
@@ -1169,14 +1170,15 @@ td .btn { min-height: var(--space-4); }
         const password = data.password || '';
         el.textContent = password || '';
         el.dataset.hidden = '0';
-        el.dataset.password = password;
         el.style.display = 'inline-block';
         button.textContent = '隐藏密码';
+        button.setAttribute('aria-pressed', 'true');
+        setTimeout(() => { if (el.isConnected) { el.textContent='••••••••'; el.dataset.hidden='1'; button.textContent='显示密码'; button.setAttribute('aria-pressed','false'); } }, 30000);
       } else {
-        el.textContent = '';
+        el.textContent = '••••••••';
         el.dataset.hidden = '1';
         delete el.dataset.password;
-        el.style.display = 'none';
+        button.setAttribute('aria-pressed', 'false');
         button.textContent = '显示密码';
       }
     }
@@ -1305,8 +1307,10 @@ td .btn { min-height: var(--space-4); }
           <td>${deviceStatusLabel(item.Status ?? item.status)}</td>
           <td><span class="tag ${deviceEnabled ? (telnetOnline ? 'online' : 'offline') : 'offline'}" title="${deviceEnabled && telnetCheckedAt ? `最后检测 ${fmtTime(telnetCheckedAt)}` : ''}">${onlineLabel}</span></td>
           <td>
-            <span class="pwd" id="pwd-${id}" data-hidden="1" style="display:none;"></span>
-            ${allowCustomPassword ? `<button class="btn ghost" onclick="togglePassword(${id}, this)">显示密码</button>` : ''}
+            <span class="pwd" id="pwd-${id}" data-hidden="1">••••••••</span>
+            <button class="btn ghost" type="button" aria-pressed="false" onclick="togglePassword(${id}, this)">显示密码</button>
+          </td>
+          <td>
             <button class="btn secondary" onclick="editDevice(${id})">编辑</button>
             <button class="btn secondary" onclick="openDeviceHistoryPanel(${id})">修改历史</button>
             <button class="btn danger" onclick="deleteDevice(${id})">删除</button>
@@ -1352,8 +1356,8 @@ td .btn { min-height: var(--space-4); }
           <div class="timeline-body">
             <div><div class="timeline-label">发起时间</div><time>${escapeHistory(fmtTime(item.CreatedAt))}</time></div>
             <div><div class="timeline-label">结束时间（非精确生效时间）</div><time>${escapeHistory(fmtTime(item.FinishedAt)) || '尚未结束'}</time></div>
-            <div class="timeline-password"><div class="timeline-label">改前记录密码</div><span id="before-${id}" data-hidden="1">••••••••</span>${allowCustomPassword ? `<button class="btn ghost" onclick="toggleSecretField(${id},this,'before')">查看密码</button>` : '<span class="timeline-meta">不回显</span>'}</div>
-            <div class="timeline-password"><div class="timeline-label">${confirmed ? '已确认的新密码' : '本次尝试的目标密码'}</div><span id="after-${id}" data-hidden="1">••••••••</span>${allowCustomPassword ? `<button class="btn ghost" onclick="toggleSecretField(${id},this,'after')">查看密码</button>` : '<span class="timeline-meta">不回显</span>'}</div>
+            <div class="timeline-password"><div class="timeline-label">改前记录密码</div><span id="before-${id}" data-hidden="1">••••••••</span><button class="btn ghost" type="button" onclick="toggleSecretField(${id},this,'before')">查看密码</button></div>
+            <div class="timeline-password"><div class="timeline-label">${confirmed ? '已确认的新密码' : '本次尝试的目标密码'}</div><span id="after-${id}" data-hidden="1">••••••••</span><button class="btn ghost" type="button" onclick="toggleSecretField(${id},this,'after')">查看密码</button></div>
           </div>
           <p class="timeline-meta">操作人：${escapeHistory(item.Operator) || '未填写'} / 来源：${escapeHistory(item.ActionIP) || '未记录'} / 最后阶段：${escapeHistory(item.Stage) || '未记录'}</p>
           ${item.Remark ? `<p>${escapeHistory(item.Remark)}</p>` : ''}
