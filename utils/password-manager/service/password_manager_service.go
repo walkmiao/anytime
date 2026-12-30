@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"strings"
 	"time"
 
 	"anytime/utils/ftp"
+	"password-manager/database"
 	"password-manager/model"
 	"password-manager/repository"
 )
@@ -27,7 +29,10 @@ const (
 	actionRollback    = "rollback"
 )
 
+const BuiltinPassword = "Sbbdlyx123"
+
 type PasswordBatchChangeRequest struct {
+	PasswordMode string `json:"passwordMode"`
 	DeviceIDs    []uint `json:"deviceIds"`
 	NewPassword  string `json:"newPassword"`
 	Reboot       bool   `json:"reboot"`
@@ -59,6 +64,13 @@ func NewPasswordManagerService() *PasswordManagerService {
 }
 
 func (s *PasswordManagerService) CreateBatchChangeJob(req PasswordBatchChangeRequest) (*model.PasswordChangeJob, error) {
+	switch req.PasswordMode {
+	case "", "custom":
+	case "builtin":
+		req.NewPassword = BuiltinPassword
+	default:
+		return nil, errors.New("passwordMode 只能为 custom 或 builtin")
+	}
 	if len(req.DeviceIDs) == 0 {
 		return nil, errors.New("deviceIds 不能为空")
 	}
@@ -70,10 +82,18 @@ func (s *PasswordManagerService) CreateBatchChangeJob(req PasswordBatchChangeReq
 	}
 
 	enabledIDs := make([]uint, 0, len(req.DeviceIDs))
+	seen := make(map[uint]bool)
 	for _, deviceID := range req.DeviceIDs {
+		if seen[deviceID] {
+			continue
+		}
+		seen[deviceID] = true
 		device, err := s.deviceRepo.GetByID(deviceID)
 		if err != nil {
 			return nil, err
+		}
+		if device.Username != "root" {
+			return nil, fmt.Errorf("设备 %d 仅支持 root 账号改密", deviceID)
 		}
 		if device.Status != 1 {
 			continue
@@ -102,16 +122,22 @@ func (s *PasswordManagerService) CreateBatchChangeJob(req PasswordBatchChangeReq
 		FinishedAt:      nil,
 	}
 
+	release, err := reserveDevices(enabledIDs)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.jobRepo.Create(job); err != nil {
+		release()
 		return nil, err
 	}
 
 	req.DeviceIDs = enabledIDs
 	if os.Getenv("PASSWORD_MANAGER_SYNC_BATCH_JOB") == "1" {
+		defer release()
 		s.runBatchChange(job.ID, req)
 		return job, nil
 	}
-	go s.runBatchChange(job.ID, req)
+	go func() { defer release(); s.runBatchChange(job.ID, req) }()
 
 	return job, nil
 }
@@ -120,11 +146,15 @@ func (s *PasswordManagerService) runBatchChange(jobID uint, req PasswordBatchCha
 	now := time.Now()
 	job, err := s.jobRepo.GetByID(jobID)
 	if err != nil {
+		slog.Error("load password job failed", "job_id", jobID, "error", err)
 		return
 	}
 	job.Status = jobStatusRunning
 	job.StartedAt = &now
-	_ = s.jobRepo.Update(job)
+	if err := s.jobRepo.Update(job); err != nil {
+		slog.Error("save password job failed", "job_id", jobID, "error", err)
+		return
+	}
 
 	var successCount int
 	var failedCount int
@@ -134,16 +164,34 @@ func (s *PasswordManagerService) runBatchChange(jobID uint, req PasswordBatchCha
 		if err := s.changeSingleDevice(job.ID, deviceID, req); err != nil {
 			failedCount++
 			if jobError == "" {
-				jobError = err.Error()
+				jobError = fmt.Sprintf("设备 %d: %v", deviceID, err)
+			}
+			job.FailedCount = failedCount
+			job.SuccessCount = successCount
+			if e := s.jobRepo.Update(job); e != nil {
+				slog.Error("save job progress failed", "job_id", jobID, "error", e)
+				jobError += "；保存任务进度失败，请核对历史"
+				break
 			}
 			var policy *ftp.PasswordRuleError
 			if errors.As(err, &policy) {
 				jobError = fmt.Sprintf("%s 已暂停后续%d台设备，请重新输入；已成功设备不要重复选择。", policy.Error(), len(req.DeviceIDs)-index-1)
 				break
 			}
+			var unresolved int64
+			if e := database.DB.Model(&model.PasswordHistory{}).Where("job_id = ? AND device_id = ? AND status IN ?", jobID, deviceID, []string{"unknown", "changed_incomplete"}).Count(&unresolved).Error; e != nil || unresolved > 0 {
+				jobError += "；已暂停后续设备，请先核对"
+				break
+			}
 			continue
 		}
 		successCount++
+		job.SuccessCount = successCount
+		job.FailedCount = failedCount
+		if e := s.jobRepo.Update(job); e != nil {
+			jobError = "保存任务进度失败，请核对历史"
+			break
+		}
 	}
 
 	finishedAt := time.Now()
@@ -151,15 +199,27 @@ func (s *PasswordManagerService) runBatchChange(jobID uint, req PasswordBatchCha
 	job.FailedCount = failedCount
 	job.FinishedAt = &finishedAt
 	job.ErrorMessage = jobError
+	job.SkippedCount = job.TotalCount - successCount - failedCount
+	var unknown int64
+	if e := database.DB.Model(&model.PasswordHistory{}).Where("job_id = ? AND status IN ?", job.ID, []string{"unknown", "changed_incomplete"}).Count(&unknown).Error; e != nil {
+		slog.Error("count unknown failed", "job_id", jobID, "error", e)
+		unknown = 1
+		jobError += "；结果统计失败，请核对历史"
+	}
+	job.UnknownCount = int(unknown)
 	switch {
-	case failedCount == 0:
+	case job.UnknownCount > 0:
+		job.Status = "needs_attention"
+	case failedCount == 0 && job.SkippedCount == 0:
 		job.Status = jobStatusSuccess
 	case successCount == 0:
 		job.Status = jobStatusFailed
 	default:
 		job.Status = jobStatusPartial
 	}
-	_ = s.jobRepo.Update(job)
+	if e := s.jobRepo.Update(job); e != nil {
+		slog.Error("finish password job failed", "job_id", jobID, "error", e)
+	}
 }
 
 func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, req PasswordBatchChangeRequest) error {
@@ -177,7 +237,9 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 			SourceID: 0,
 		}
 		history.ErrorMessage = err.Error()
-		_ = s.historyRepo.Create(history)
+		if e := s.historyRepo.Create(history); e != nil {
+			return errors.Join(err, fmt.Errorf("保存失败历史失败: %w", e))
+		}
 		return err
 	}
 	if device.Status != 1 {
@@ -204,87 +266,113 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 	if err != nil {
 		return s.finishHistoryWithError(history, err)
 	}
-	history.BeforePassword = currentPassword
-	history.AfterPassword, err = encryptPasswordValue(req.NewPassword)
+	history.BeforePassword, err = encryptPasswordValue(currentPassword)
 	if err != nil {
-		return err
-	}
-	history.BeforeShadowHash = device.ShadowHash
-	if history.BeforePassword, err = encryptPasswordValue(history.BeforePassword); err != nil {
 		return s.finishHistoryWithError(history, err)
 	}
+	history.AfterPassword, err = encryptPasswordValue(req.NewPassword)
+	if err != nil {
+		return s.finishHistoryWithError(history, err)
+	}
+	history.BeforeShadowHash = device.ShadowHash
 	if err := s.historyRepo.Create(history); err != nil {
 		return err
 	}
 
-	device.PasswordEnc = currentPassword
-
 	host, port := ResolveDeviceTarget(device.IP, device.Port)
+	fail := func(err error) error { return s.finishHistoryWithError(history, err) }
+	stage := func(name string) error { return traceStage(history, name) }
+	if err := stage("connect"); err != nil {
+		return fail(err)
+	}
 	client, err := ftp.NewTelnetClient(host, port)
 	if err != nil {
-		return s.finishHistoryWithError(history, err)
+		return fail(err)
 	}
 	defer client.Close()
-
+	if err := stage("login"); err != nil {
+		return fail(err)
+	}
 	if err := client.Login(device.Username, decryptedCurrentPassword); err != nil {
-		return s.finishHistoryWithError(history, err)
+		return fail(err)
 	}
-
-	if history.BeforeShadowHash == "" {
-		history.BeforeShadowHash, err = client.GetShadowHash("root")
-		if err != nil {
-			return s.finishHistoryWithError(history, err)
-		}
+	if err := stage("read_before"); err != nil {
+		return fail(err)
 	}
-
+	history.BeforeShadowHash, err = client.GetShadowHash("root")
+	if err != nil {
+		return fail(err)
+	}
+	history.Status = "unknown"
+	if err := stage("change_password"); err != nil {
+		return fail(err)
+	}
 	newShadowHash, err := client.ChangePasswd(req.NewPassword)
 	if err != nil {
-		return s.finishHistoryWithError(history, err)
-	}
-
-	if err := client.PersistRootShadow(newShadowHash); err != nil {
-		_, rollbackErr := client.ChangePasswd(decryptedCurrentPassword)
-		if rollbackErr == nil {
-			_ = client.PersistRootShadow(history.BeforeShadowHash)
+		var policy *ftp.PasswordRuleError
+		if errors.As(err, &policy) {
+			history.Status = historyStatusFail
 		}
-		return s.finishHistoryWithError(history, fmt.Errorf("持久化新 shadow 失败: %w", err))
+		return fail(err)
 	}
-
-	if req.Reboot {
-		if err := client.Reboot(); err != nil {
-			return s.finishHistoryWithError(history, fmt.Errorf("重启设备失败: %w", err))
-		}
+	history.Status = "changed_incomplete"
+	history.AfterShadowHash = newShadowHash
+	// Save the known working candidate before optional persistence/reboot. Failure history
+	// still retains the attempted candidate if the device row cannot be saved.
+	if err := stage("save_device"); err != nil {
+		return fail(err)
 	}
-
 	now := time.Now()
-	encryptedNewPassword, err := encryptPasswordValue(req.NewPassword)
-	if err != nil {
-		return s.finishHistoryWithError(history, err)
-	}
-	device.PasswordEnc = encryptedNewPassword
+	device.PasswordEnc = history.AfterPassword
 	device.ShadowHash = newShadowHash
 	device.PasswordVersion++
 	device.LastPwdChangeAt = &now
 	if err := s.deviceRepo.Update(device); err != nil {
-		return s.finishHistoryWithError(history, err)
+		return fail(fmt.Errorf("设备已改密，后台保存失败，请使用历史尝试值核对: %w", err))
 	}
-
-	history.AfterPassword = encryptedNewPassword
-	history.AfterShadowHash = newShadowHash
+	if err := stage("persist"); err != nil {
+		return fail(err)
+	}
+	// Do not attempt a second unverified password mutation as compensation.
+	if err := client.PersistRootShadow(newShadowHash); err != nil {
+		return fail(fmt.Errorf("设备已改密，持久化未确认；后台已保存新值，未自动回退: %w", err))
+	}
+	if err := stage("verify_login"); err != nil {
+		return fail(err)
+	}
+	if err := verifyPassword(host, port, device.Username, req.NewPassword, false); err != nil {
+		history.Status = "unknown"
+		return fail(err)
+	}
+	if req.Reboot {
+		if err := stage("reboot"); err != nil {
+			return fail(err)
+		}
+		if err := client.Reboot(); err != nil {
+			return fail(fmt.Errorf("改密与持久化已完成，重启发送失败: %w", err))
+		}
+		if err := stage("verify_after_reboot"); err != nil {
+			return fail(err)
+		}
+		if err := verifyPassword(host, port, device.Username, req.NewPassword, true); err != nil {
+			history.Status = "unknown"
+			return fail(err)
+		}
+	}
+	history.Stage = "complete"
 	history.Status = historyStatusOK
-	history.FinishedAt = &now
-	return s.updateHistory(history)
+	finished := time.Now()
+	history.FinishedAt = &finished
+	if err := s.updateHistory(history); err != nil {
+		history.Status = "changed_incomplete"
+		return fail(err)
+	}
+	slog.Info("password operation complete", "job_id", jobID, "device_id", deviceID, "history_id", history.ID, "elapsed_ms", time.Since(history.CreatedAt).Milliseconds())
+	return nil
 }
 
 func (s *PasswordManagerService) finishHistoryWithError(history *model.PasswordHistory, err error) error {
-	now := time.Now()
-	history.Status = historyStatusFail
-	history.ErrorMessage = err.Error()
-	history.FinishedAt = &now
-	if updateErr := s.updateHistory(history); updateErr != nil {
-		return updateErr
-	}
-	return err
+	return operationError(history, err)
 }
 
 func (s *PasswordManagerService) updateHistory(history *model.PasswordHistory) error {
@@ -339,9 +427,17 @@ func (s *PasswordManagerService) RollbackHistory(historyID uint, req PasswordRol
 		return nil, err
 	}
 
+	release, err := reserveDevices([]uint{target.DeviceID})
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	device, err := s.deviceRepo.GetByID(target.DeviceID)
 	if err != nil {
 		return nil, err
+	}
+	if device.Username != "root" {
+		return nil, errors.New("仅支持 root 账号回退")
 	}
 	if device.PasswordEnc == "" {
 		device.PasswordEnc = "root"
@@ -381,46 +477,77 @@ func (s *PasswordManagerService) RollbackHistory(historyID uint, req PasswordRol
 	}
 
 	host, port := ResolveDeviceTarget(device.IP, device.Port)
+	if err := traceStage(rollbackHistory, "rollback_connect"); err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
 	client, err := ftp.NewTelnetClient(host, port)
 	if err != nil {
 		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
 	}
 	defer client.Close()
 
+	if err := traceStage(rollbackHistory, "rollback_login"); err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
 	if err := client.Login(device.Username, currentPassword); err != nil {
 		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
 	}
 
+	rollbackHistory.BeforeShadowHash, err = client.GetShadowHash("root")
+	if err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
 	targetBeforePassword, err := decryptPasswordValue(target.BeforePassword)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := client.ChangePasswd(targetBeforePassword); err != nil {
+	rollbackHistory.Status = "unknown"
+	if err := traceStage(rollbackHistory, "rollback_change"); err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
+	rollbackHistory.Status = "unknown"
+	newHash, err := client.ChangePasswd(targetBeforePassword)
+	if err != nil {
 		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
 	}
 
-	if err := client.PersistRootShadow(target.BeforeShadowHash); err != nil {
+	rollbackHistory.Status = "changed_incomplete"
+	rollbackHistory.AfterShadowHash = newHash
+	if err := traceStage(rollbackHistory, "rollback_save_device"); err != nil {
 		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
 	}
-
 	now := time.Now()
-	device.ShadowHash = target.BeforeShadowHash
+	device.ShadowHash = newHash
 	device.PasswordVersion++
 	device.LastPwdChangeAt = &now
-	encryptedRollbackPassword, err := encryptPasswordValue(target.BeforePassword)
-	if err != nil {
-		return nil, err
-	}
-	device.PasswordEnc = encryptedRollbackPassword
+	device.PasswordEnc = rollbackHistory.AfterPassword
 	if err := s.deviceRepo.Update(device); err != nil {
 		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
 	}
+	if err := traceStage(rollbackHistory, "rollback_persist"); err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
+	// Persist the hash actually generated for the restored password, not a stale cached hash.
+	if err := client.PersistRootShadow(newHash); err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
+	if err := traceStage(rollbackHistory, "rollback_verify_login"); err != nil {
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
+	if err := verifyPassword(host, port, device.Username, targetBeforePassword, false); err != nil {
+		rollbackHistory.Status = "unknown"
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
+	}
+	rollbackHistory.Stage = "complete"
 
 	rollbackHistory.Status = historyStatusOK
-	rollbackHistory.FinishedAt = &now
+	finished := time.Now()
+	rollbackHistory.FinishedAt = &finished
 	if err := s.historyRepo.Update(rollbackHistory); err != nil {
-		return nil, err
+		rollbackHistory.Status = "changed_incomplete"
+		return nil, s.finishRollbackHistoryWithError(rollbackHistory, err)
 	}
+	slog.Info("password rollback complete", "device_id", device.ID, "history_id", rollbackHistory.ID, "elapsed_ms", time.Since(rollbackHistory.CreatedAt).Milliseconds())
 	if err := decryptHistoryItem(rollbackHistory); err != nil {
 		return nil, err
 	}
@@ -428,14 +555,7 @@ func (s *PasswordManagerService) RollbackHistory(historyID uint, req PasswordRol
 }
 
 func (s *PasswordManagerService) finishRollbackHistoryWithError(history *model.PasswordHistory, err error) error {
-	now := time.Now()
-	history.Status = historyStatusFail
-	history.ErrorMessage = err.Error()
-	history.FinishedAt = &now
-	if updateErr := s.historyRepo.Update(history); updateErr != nil {
-		return updateErr
-	}
-	return err
+	return operationError(history, err)
 }
 
 func ResolveDeviceTarget(target string, port string) (string, string) {

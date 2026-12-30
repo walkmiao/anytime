@@ -1,0 +1,43 @@
+package passwordmanager
+
+import (
+	"bytes"
+	"html/template"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestPasswordOptionRendering(t *testing.T) {
+	tpl, err := template.ParseFS(webFS, "web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := tpl.ExecuteTemplate(&out, "index.html", map[string]interface{}{"AllowCustomPassword": enabled}); err != nil {
+			t.Fatal(err)
+		}
+		text := out.String()
+		if strings.Contains(text, "Sbbdlyx123") {
+			t.Fatal("builtin password in HTML")
+		}
+		if strings.Contains(text, `id="batchPassword"`) != enabled {
+			t.Fatal("custom input visibility does not match option")
+		}
+		if strings.Contains(text, `id="batchModeGroup"`) != enabled {
+			t.Fatal("mode group does not match option")
+		}
+		// Optional export for isolated browser fixture tests, never a business server.
+		if dir := os.Getenv("KC_RENDER_FIXTURE_DIR"); dir != "" {
+			name := "default.html"
+			if enabled {
+				name = "custom.html"
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), out.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

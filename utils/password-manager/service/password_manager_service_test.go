@@ -144,7 +144,7 @@ func TestPasswordManagerService_WithMockTelnetServer(t *testing.T) {
 	} else if decryptedDevice.PasswordEnc != "root" {
 		t.Fatalf("unexpected device password after rollback: %q", decryptedDevice.PasswordEnc)
 	}
-	if updated.ShadowHash != "mock-shadow-root-v1" {
+	if updated.ShadowHash != "mock-shadow-root-v3" {
 		t.Fatalf("unexpected shadow hash after rollback: %q", updated.ShadowHash)
 	}
 }
@@ -339,6 +339,8 @@ func TestPasswordManagerService_PolicyFailureStopsBatchAndReturnsError(t *testin
 				fmt.Fprint(c, "Password:")
 				r.ReadString('\n')
 				fmt.Fprint(c, "# ")
+				r.ReadString('\n')
+				fmt.Fprint(c, "root:fixture-known-shadow:1:2:3:\r\n__END__\r\n# ")
 				r.ReadString('\n')
 				fmt.Fprint(c, "root:fixture-known-shadow:1:2:3:\r\n__END__\r\n# ")
 				r.ReadString('\n')

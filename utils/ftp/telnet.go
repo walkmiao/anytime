@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,9 @@ func NewTelnetClient(host, port string) (*TelnetClient, error) {
 
 // ===================== 写入封装 =====================
 func (t *TelnetClient) WriteLine(data string) error {
+	if err := t.conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+		return err
+	}
 	if err := t.writer.WriteLine(data); err != nil {
 		return err
 	}
@@ -117,7 +121,7 @@ func (t *TelnetClient) Reboot() error {
 func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	old, err := t.GetShadowHash("root")
 	if err != nil {
-		return "", fmt.Errorf("读取改密前密码状态失败")
+		return "", fmt.Errorf("读取改密前密码状态失败: %w", err)
 	}
 	if err := t.sendCommand(fmt.Sprintf("passwd; echo %s", marker)); err != nil {
 		return "", fmt.Errorf("passwd命令执行失败: %v", err)
@@ -125,7 +129,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 
 	prompt, err := t.readPasswordPrompt()
 	if err != nil {
-		return "", fmt.Errorf("未收到新密码提示；未提交新密码")
+		return "", fmt.Errorf("未收到新密码提示；未提交新密码: %w", err)
 	}
 	if err := ParsePasswordRule(prompt).Check(password); err != nil {
 		return "", err
@@ -138,7 +142,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	}
 	confirm, err := t.readPasswordPrompt()
 	if err != nil {
-		return "", fmt.Errorf("未收到确认密码提示；状态未确认，请人工核对")
+		return "", fmt.Errorf("未收到确认密码提示；状态未确认，请人工核对: %w", err)
 	}
 	if !strings.Contains(strings.ToLower(confirm), "retype") {
 		return "", &PasswordRuleError{Rule: ParsePasswordRule(prompt + confirm)}
@@ -154,7 +158,10 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	}
 
 	hash, err := t.GetShadowHash("root")
-	if err != nil || hash == old {
+	if err != nil {
+		return "", fmt.Errorf("读取改密后状态失败，结果未知: %w", err)
+	}
+	if hash == old {
 		return "", fmt.Errorf("新密码状态未确认，请核对设备；不要直接重试")
 	}
 	return hash, nil
@@ -190,14 +197,46 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 }
 
 // ===================== shadow字符串写入文件 =====================
+// PersistRootShadow atomically replaces the managed boot-script block. Never log cmd/response.
 func (t *TelnetClient) PersistRootShadow(hash string) error {
-	cmd := fmt.Sprintf(`
-cat << 'EOF' >> /work/kbd8000_data/rc.kbd8000
+	if hash == "" || !regexp.MustCompile(`^[A-Za-z0-9$./_=+-]+$`).MatchString(hash) {
+		return fmt.Errorf("密码状态格式无效，未发送持久化命令")
+	}
+	// Keep unrelated startup commands, migrate legacy generated root sed lines,
+	// and preserve the original inode/permissions with a same-directory temporary copy.
+	cmd := fmt.Sprintf(`(
+ f=/work/kbd8000_data/rc.kbd8000
+ t="$f.pwd.$$"
+ trap 'rm -f "$t"' EXIT
+ test -f "$f" && cp -p "$f" "$t" &&
+ awk '/^# BEGIN ANYTIME PASSWORD$/ {skip=1; next} /^# END ANYTIME PASSWORD$/ {skip=0; next} !skip && !/^sed -i .s#\^root:\[\^:\]\*:#root:.*:#. \/etc\/shadow$/ {print}' "$f" > "$t" &&
+ cat >> "$t" << 'EOF'
+# BEGIN ANYTIME PASSWORD
 sed -i 's#^root:[^:]*:#root:%s:#' /etc/shadow
+# END ANYTIME PASSWORD
 EOF
-`, hash)
-
-	return t.sendCommand(cmd)
+ test $? -eq 0 && test -s "$t" && mv "$t" "$f"
+); printf '\n__ANYTIME_PERSIST_RC__%%s\n' "$?"`, hash)
+	if err := t.WriteLine(cmd); err != nil {
+		return fmt.Errorf("发送持久化命令失败: %w", err)
+	}
+	response, err := t.ReadUntil(timeout, "\n__ANYTIME_PERSIST_RC__0", "\n__ANYTIME_PERSIST_RC__1", "\n__ANYTIME_PERSIST_RC__2", "\n__ANYTIME_PERSIST_RC__")
+	if err != nil {
+		return fmt.Errorf("等待持久化执行结果失败: %w", err)
+	}
+	// ReadUntil may stop at a fragmented prefix: finish the status line before parsing.
+	for !regexp.MustCompile(`\n__ANYTIME_PERSIST_RC__[0-9]+\r?\n`).MatchString(response) {
+		tail, e := t.ReadUntil(timeout, "\n")
+		if e != nil {
+			return fmt.Errorf("读取持久化退出码失败: %w", e)
+		}
+		response += tail
+	}
+	m := regexp.MustCompile(`\n__ANYTIME_PERSIST_RC__([0-9]+)\r?\n`).FindStringSubmatch(response)
+	if m[1] != "0" {
+		return fmt.Errorf("设备持久化执行失败，退出码=%s", m[1])
+	}
+	return nil
 }
 
 // ===================== 发送命令 =====================

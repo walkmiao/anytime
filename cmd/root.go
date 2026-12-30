@@ -12,6 +12,8 @@ import (
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "anytime",
+	Args:  cobra.NoArgs,
+	RunE:  func(cmd *cobra.Command, args []string) error { return startKC521BWeb(":8080") },
 	Short: "A brief description of your application",
 	Long: `终端程序集合
 

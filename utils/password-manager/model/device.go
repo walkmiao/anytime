@@ -42,6 +42,8 @@ type PasswordChangeJob struct {
 	Status          string `gorm:"type:text"`
 	Reboot          bool
 	TargetDeviceIDs string `gorm:"type:text"`
+	SkippedCount    int
+	UnknownCount    int
 	TotalCount      int
 	SuccessCount    int
 	FailedCount     int
@@ -55,6 +57,7 @@ type PasswordChangeJob struct {
 type PasswordHistory struct {
 	ID uint `gorm:"primaryKey"`
 
+	Stage            string
 	JobID            uint
 	DeviceID         uint
 	IP               string

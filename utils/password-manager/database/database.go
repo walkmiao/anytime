@@ -5,6 +5,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 var DB *gorm.DB
@@ -13,7 +14,7 @@ func Init() error {
 
 	db, err := gorm.Open(
 		sqlite.Open("./data/password.db"),
-		&gorm.Config{},
+		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)},
 	)
 	if err != nil {
 		return err

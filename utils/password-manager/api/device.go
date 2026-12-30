@@ -37,7 +37,7 @@ func RegisterDeviceRouter(r *gin.Engine) {
 
 func RegisterWebRouter(r *gin.Engine) {
 	r.GET("/", func(c *gin.Context) {
-		c.HTML(http.StatusOK, "index.html", gin.H{})
+		c.HTML(http.StatusOK, "index.html", gin.H{"AllowCustomPassword": customPasswordEnabled(c)})
 	})
 }
 
@@ -195,6 +195,10 @@ func GetDevicePassword(c *gin.Context) {
 		return
 	}
 
+	if device.PasswordEnc == service.BuiltinPassword || !customPasswordEnabled(c) {
+		c.JSON(http.StatusForbidden, gin.H{"msg": "当前模式不显示设备密码"})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"password": device.PasswordEnc,
 	})
@@ -313,7 +317,11 @@ func ExportDevicesExcel(c *gin.Context) {
 		_ = file.SetCellValue(sheetName, fmt.Sprintf("D%d", row), device.Branch)
 		_ = file.SetCellValue(sheetName, fmt.Sprintf("E%d", row), device.Location)
 		_ = file.SetCellValue(sheetName, fmt.Sprintf("F%d", row), device.Username)
-		_ = file.SetCellValue(sheetName, fmt.Sprintf("G%d", row), device.PasswordEnc)
+		value := device.PasswordEnc
+		if value == service.BuiltinPassword || !customPasswordEnabled(c) {
+			value = ""
+		}
+		_ = file.SetCellValue(sheetName, fmt.Sprintf("G%d", row), value)
 	}
 
 	var buf bytes.Buffer

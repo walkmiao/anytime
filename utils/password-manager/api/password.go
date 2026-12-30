@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"password-manager/model"
 	"password-manager/service"
 )
 
@@ -29,6 +30,13 @@ func BatchChangePasswords(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"msg": err.Error()})
 		return
+	}
+	if !customPasswordEnabled(c) {
+		if req.NewPassword != "" || (req.PasswordMode != "" && req.PasswordMode != "builtin") {
+			c.JSON(http.StatusBadRequest, gin.H{"msg": "自定义改密未启用，请使用 kc521b web --password 启动"})
+			return
+		}
+		req.PasswordMode = "builtin"
 	}
 	req.ActionIP = RequestSourceIP(c)
 
@@ -81,6 +89,9 @@ func ListPasswordHistory(c *gin.Context) {
 		return
 	}
 
+	for i := range items {
+		hideHistorySecrets(c, &items[i])
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"total": total,
 		"list":  items,
@@ -94,6 +105,7 @@ func GetPasswordHistory(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"msg": err.Error()})
 		return
 	}
+	hideHistorySecrets(c, history)
 	c.JSON(http.StatusOK, history)
 }
 
@@ -112,8 +124,25 @@ func RollbackPasswordHistory(c *gin.Context) {
 		return
 	}
 
+	hideHistorySecrets(c, history)
 	c.JSON(http.StatusOK, gin.H{
 		"msg":     "rollback success",
 		"history": history,
 	})
+}
+
+// Options are request-scoped, so independently configured servers cannot interfere.
+func PasswordOptions(allow bool) gin.HandlerFunc {
+	return func(c *gin.Context) { c.Set("allowCustomPassword", allow); c.Next() }
+}
+func customPasswordEnabled(c *gin.Context) bool { return c.GetBool("allowCustomPassword") }
+func hideHistorySecrets(c *gin.Context, h *model.PasswordHistory) {
+	if !customPasswordEnabled(c) || h.BeforePassword == service.BuiltinPassword {
+		h.BeforePassword = ""
+	}
+	if !customPasswordEnabled(c) || h.AfterPassword == service.BuiltinPassword {
+		h.AfterPassword = ""
+	}
+	h.BeforeShadowHash = ""
+	h.AfterShadowHash = ""
 }

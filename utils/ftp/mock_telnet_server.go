@@ -11,11 +11,13 @@ import (
 type MockTelnetServer struct {
 	ln net.Listener
 
-	mu         sync.Mutex
-	username   string
-	password   string
-	shadowHash string
-	version    int
+	mu                    sync.Mutex
+	username              string
+	password              string
+	shadowHash            string
+	version               int
+	persistExitCode       int
+	disconnectAfterChange bool
 
 	closed chan struct{}
 	wg     sync.WaitGroup
@@ -40,6 +42,14 @@ func StartMockTelnetServer(addr string) (*MockTelnetServer, error) {
 	go srv.acceptLoop()
 
 	return srv, nil
+}
+
+// SetFaults configures deterministic integration-test faults.
+func (s *MockTelnetServer) SetFaults(persistExitCode int, disconnectAfterChange bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.persistExitCode = persistExitCode
+	s.disconnectAfterChange = disconnectAfterChange
 }
 
 func (s *MockTelnetServer) Addr() string {
@@ -160,6 +170,22 @@ func (s *MockTelnetServer) handleConn(conn net.Conn) {
 			if err := write(fmt.Sprintf("root:%s:19000:0:99999:7:::\r\n__END__\r\n# ", hash)); err != nil {
 				return
 			}
+		case line == "(":
+			for {
+				command, e := readMockLine(reader)
+				if e != nil {
+					return
+				}
+				if strings.Contains(command, "__ANYTIME_PERSIST_RC__") {
+					break
+				}
+			}
+			s.mu.Lock()
+			code := s.persistExitCode
+			s.mu.Unlock()
+			if err := write(fmt.Sprintf("\r\n__ANYTIME_PERSIST_RC__%d\r\n# ", code)); err != nil {
+				return
+			}
 		case strings.HasPrefix(line, "cat << 'EOF'"):
 			if err := s.handleShadowPersist(reader, write); err != nil {
 				return
@@ -202,7 +228,11 @@ func (s *MockTelnetServer) handlePasswd(reader *bufio.Reader, write func(string)
 	s.password = newPassword
 	s.version++
 	s.shadowHash = fmt.Sprintf("mock-shadow-%s-v%d", sanitizeMockPassword(newPassword), s.version)
+	drop := s.disconnectAfterChange
 	s.mu.Unlock()
+	if drop {
+		return fmt.Errorf("mock disconnected after mutation")
+	}
 
 	return write("passwd: password updated successfully\r\n__END__\r\n# ")
 }

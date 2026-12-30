@@ -92,7 +92,7 @@ func (t *TelnetClient) readPasswordPrompt() (string, error) {
 			}
 		}
 		if err != nil {
-			return "", fmt.Errorf("设备密码提示读取失败")
+			return "", fmt.Errorf("设备密码提示读取失败: %w", err)
 		}
 	}
 	return "", fmt.Errorf("设备响应超过限制")
