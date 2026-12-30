@@ -96,3 +96,69 @@ func TestShellProbeUnsupportedDoesNotSendMutation(t *testing.T) {
 		}
 	}
 }
+
+func TestShellProbeShadowPresentation(t *testing.T) {
+	for _, response := range []string{
+		"root:fixture-state:1:2:3:\r\n",
+		"  root:fixture-state:1:2:3:\r\n",
+		"\x1b[32mroot:fixture-state:1:2:3:\x1b[0m\r\n",
+		"root@KC521B:~# root:fixture-state:1:2:3:\r\n",
+	} {
+		if hash, ok := parseShadowState(response, "root"); !ok || hash != "fixture-state" {
+			t.Fatal("presentation rejected")
+		}
+	}
+	for _, response := range []string{"echo 'root:fixture-state:1:2:3:'", "otherroot:fixture-state:1:2:3:", "root:partial"} {
+		if _, ok := parseShadowState(response, "root"); ok {
+			t.Fatal("non-record accepted")
+		}
+	}
+}
+
+func TestShellProbeMissingAccountReadOnlyFallback(t *testing.T) {
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	b.SetDeadline(time.Now().Add(2 * time.Second))
+	c := &TelnetClient{conn: a, reader: newBufioReader(a), writer: newBufioWriter(a), shellChecked: true, waitDuration: time.Second}
+	done := make(chan error, 1)
+	go func() {
+		r := bufio.NewReader(b)
+		query, e := r.ReadString('\n')
+		if e != nil {
+			done <- e
+			return
+		}
+		parts := strings.Split(strings.TrimSpace(query), "; echo ")
+		if len(parts) != 2 || !strings.HasPrefix(query, "grep ") {
+			done <- fmt.Errorf("expected readonly grep")
+			return
+		}
+		// grep returned a completion marker but no account row.
+		fmt.Fprint(b, "\r\n"+strings.Trim(parts[1], "'")+"\r\n# ")
+		query, e = r.ReadString('\n')
+		if e != nil {
+			done <- e
+			return
+		}
+		if strings.TrimSpace(query) != "cat /etc/shadow" {
+			done <- fmt.Errorf("expected readonly fallback")
+			return
+		}
+		marker, e := r.ReadString('\n')
+		if e != nil {
+			done <- e
+			return
+		}
+		marker = strings.Trim(strings.TrimSpace(strings.TrimPrefix(marker, "echo ")), "'")
+		fmt.Fprint(b, "\r\nother:fixture-other:1:2:3:\r\n\x1b[32mroot:fixture-state:1:2:3:\x1b[0m\r\n"+marker+"\r\n# ")
+		done <- nil
+	}()
+	hash, err := c.GetShadowHash("root")
+	if err != nil || hash != "fixture-state" {
+		t.Fatalf("readonly fallback failed: %v", err)
+	}
+	if e := <-done; e != nil {
+		t.Fatal(e)
+	}
+}

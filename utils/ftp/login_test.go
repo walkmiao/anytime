@@ -28,7 +28,7 @@ func TestLoginPromptCompatibility(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
 				r := bufio.NewReader(b)
-				fmt.Fprint(b, "KC521B LoGiN:")
+				fmt.Fprint(b, "KC521B LoGiN: [enter username]")
 				user, e := r.ReadString('\n')
 				if e != nil {
 					done <- e
@@ -38,7 +38,7 @@ func TestLoginPromptCompatibility(t *testing.T) {
 					done <- fmt.Errorf("username changed")
 					return
 				}
-				fmt.Fprint(b, "PaSsWoRd:")
+				fmt.Fprint(b, "\x1b[32mPaSsWoRd: [enter password]\x1b[0m")
 				pass, e := r.ReadString('\n')
 				if e != nil {
 					done <- e

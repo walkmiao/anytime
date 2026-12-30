@@ -82,8 +82,8 @@ func (t *TelnetClient) WriteLine(data string) error {
 }
 
 // Login prompts are case-insensitive; credentials are sent unchanged.
-var loginNamePrompt = regexp.MustCompile(`(?i)(?:^|[\r\n])[^\r\n]*\b(?:login|username)\s*:\s*$`)
-var loginPasswordPrompt = regexp.MustCompile(`(?i)(?:^|[\r\n])[^\r\n]*\bpassword\s*:\s*$`)
+var loginNamePrompt = regexp.MustCompile(`(?i)(?:login|username)\s*[:：]`)
+var loginPasswordPrompt = regexp.MustCompile(`(?i)password\s*[:：]`)
 var loginDenied = regexp.MustCompile(`(?i)(?:login incorrect|authentication fail(?:ed|ure)|access denied|invalid (?:password|credentials)|login failed)`)
 var terminalEscape = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 
@@ -173,7 +173,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("未收到确认密码提示；状态未确认，请人工核对: %w", err)
 	}
-	if !passwordConfirmPrompt.MatchString(confirm) {
+	if !passwordConfirmPrompt.MatchString(loginText(confirm)) {
 		return "", &PasswordRuleError{Rule: ParsePasswordRule(prompt + confirm)}
 	}
 	if err := t.WriteLine(password); err != nil {
@@ -249,6 +249,7 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 	}
 	var resp string
 	var err error
+	fallbackRead := false
 	// A fresh marker per probe/query prevents a late response satisfying a retry.
 	for attempt := 0; attempt < 2; attempt++ {
 		if !t.shellChecked {
@@ -273,11 +274,26 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 		if attempt == 1 {
 			command = fmt.Sprintf("grep '^%s:' /etc/shadow\necho '%s'", username, end)
 		}
+		if fallbackRead {
+			// Read-only fallback avoids grep/quoting differences on embedded shells.
+			command = fmt.Sprintf("cat /etc/shadow\necho '%s'", end)
+		}
 		if err = t.WriteLine(command); err != nil {
 			return "", err
 		}
 		resp, err = t.readExpected(duration, "密码状态读取完成标记", func(text string) bool { return hasMarkerLine(text, end) })
 		if err == nil {
+			if hash, ok := parseShadowState(resp, username); ok {
+				return hash, nil
+			}
+			category := shadowReadCategory(resp)
+			slog.Warn("telnet readonly state missing", "attempt", attempt+1,
+				"response_bytes", len(resp), "line_count", len(strings.Split(normalizeLines(resp), "\n")),
+				"has_terminal_escape", terminalEscape.MatchString(resp), "category", category)
+			if attempt == 0 && category != "permission_denied" && category != "file_missing" {
+				fallbackRead = true
+				continue
+			}
 			break
 		}
 		slog.Warn("telnet readonly query failed", "attempt", attempt+1, "response_bytes", len(resp), "has_cr", strings.Contains(resp, "\r"), "has_lf", strings.Contains(resp, "\n"), "error", err)
@@ -287,19 +303,6 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 			continue
 		}
 		return "", fmt.Errorf("密码状态只读查询失败（已尝试兼容模式；未重放改密）: %w", err)
-	}
-
-	for _, line := range strings.Split(normalizeLines(resp), "\n") {
-		line = strings.ReplaceAll(line, "\x00", "")
-		line = strings.TrimRight(line, "\r\n") // 只去掉换行，不删除中间字符
-
-		if strings.HasPrefix(line, username+":") {
-			fields := strings.Split(line, ":")
-			if len(fields) < 2 {
-				return "", fmt.Errorf("invalid shadow format")
-			}
-			return fields[1], nil
-		}
 	}
 
 	lower := strings.ToLower(resp)
@@ -312,7 +315,45 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 	if strings.Contains(lower, "not found") || strings.Contains(lower, "unknown command") {
 		return "", fmt.Errorf("设备不支持密码状态读取命令，未取得账号状态")
 	}
-	return "", fmt.Errorf("设备已返回完成标记，但未找到目标账号的密码状态")
+	return "", fmt.Errorf("设备已返回完成标记，但未找到目标账号的密码状态（只读兼容查询仍未取得有效账号行）")
+}
+
+// parseShadowState accepts presentation differences, never command echoes or partial records.
+func parseShadowState(response, username string) (string, bool) {
+	for _, line := range strings.Split(loginText(response), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, username+":") {
+			// Some consoles attach command output to the prompt without a newline.
+			i := strings.Index(line, username+":")
+			if i < 0 {
+				continue
+			}
+			prefix := strings.TrimSpace(line[:i])
+			if prefix == "" || !strings.ContainsRune("#$>%", rune(prefix[len(prefix)-1])) {
+				continue
+			}
+			line = line[i:]
+		}
+		fields := strings.Split(line, ":")
+		if len(fields) >= 3 && fields[0] == username {
+			return fields[1], true
+		}
+	}
+	return "", false
+}
+
+func shadowReadCategory(response string) string {
+	lower := strings.ToLower(loginText(response))
+	switch {
+	case strings.Contains(lower, "permission denied"):
+		return "permission_denied"
+	case strings.Contains(lower, "no such file"):
+		return "file_missing"
+	case strings.Contains(lower, "not found"), strings.Contains(lower, "unknown command"):
+		return "command_unsupported"
+	default:
+		return "account_line_missing_or_incompatible"
+	}
 }
 
 // ===================== shadow字符串写入文件 =====================

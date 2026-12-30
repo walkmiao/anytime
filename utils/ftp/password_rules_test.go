@@ -127,3 +127,16 @@ func testChangePasswdActualResult(t *testing.T, result, afterHash string, wantEr
 		t.Fatal(err)
 	}
 }
+
+func TestPasswordPromptContainsCompatibility(t *testing.T) {
+	for _, text := range []string{"prefix New password: suffix", "prefix Re-enter new password: suffix", "\x1b[32mNew  password： suffix\x1b[0m", "BAD PASSWORD"} {
+		if passwordPromptEnd(text) == 0 {
+			t.Fatal("embedded prompt not recognized")
+		}
+	}
+	for _, text := range []string{"prefix Re-enter  new password: suffix", "\x1b[32mRetype new password： suffix\x1b[0m"} {
+		if !passwordConfirmPrompt.MatchString(loginText(text)) {
+			t.Fatal("embedded confirmation not recognized")
+		}
+	}
+}
