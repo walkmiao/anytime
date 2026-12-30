@@ -159,6 +159,11 @@ func (s *MockTelnetServer) handleConn(conn net.Conn) {
 		}
 
 		switch {
+		case strings.HasPrefix(line, "echo '__ANYTIME_"):
+			value := strings.ReplaceAll(strings.TrimPrefix(line, "echo "), "'", "")
+			if err := write("\r\n" + value + "\r\n# "); err != nil {
+				return
+			}
 		case strings.HasPrefix(line, "passwd"):
 			if err := s.handlePasswd(reader, write); err != nil {
 				return
@@ -167,7 +172,11 @@ func (s *MockTelnetServer) handleConn(conn net.Conn) {
 			s.mu.Lock()
 			hash := s.shadowHash
 			s.mu.Unlock()
-			if err := write(fmt.Sprintf("root:%s:19000:0:99999:7:::\r\n__END__\r\n# ", hash)); err != nil {
+			end := "__END__"
+			if i := strings.Index(line, "; echo '"); i >= 0 {
+				end = strings.TrimSuffix(line[i+8:], "'")
+			}
+			if err := write(fmt.Sprintf("root:%s:19000:0:99999:7:::\r\n%s\r\n# ", hash, end)); err != nil {
 				return
 			}
 		case line == "(":
@@ -211,7 +220,7 @@ func (s *MockTelnetServer) handlePasswd(reader *bufio.Reader, write func(string)
 		return err
 	}
 
-	if err := write("Retype password:"); err != nil {
+	if err := write("Re-enter new password:"); err != nil {
 		return err
 	}
 
@@ -221,7 +230,7 @@ func (s *MockTelnetServer) handlePasswd(reader *bufio.Reader, write func(string)
 	}
 
 	if newPassword != retypePassword {
-		return write("passwd: Authentication token manipulation error\r\n__END__\r\n# ")
+		return write("passwd: Authentication token manipulation error\r\n# ")
 	}
 
 	s.mu.Lock()
@@ -234,7 +243,7 @@ func (s *MockTelnetServer) handlePasswd(reader *bufio.Reader, write func(string)
 		return fmt.Errorf("mock disconnected after mutation")
 	}
 
-	return write("passwd: password updated successfully\r\n__END__\r\n# ")
+	return write("Password changed\r\n# ")
 }
 
 func (s *MockTelnetServer) handleShadowPersist(reader *bufio.Reader, write func(string) error) error {

@@ -339,10 +339,17 @@ func TestPasswordManagerService_PolicyFailureStopsBatchAndReturnsError(t *testin
 				fmt.Fprint(c, "Password:")
 				r.ReadString('\n')
 				fmt.Fprint(c, "# ")
-				r.ReadString('\n')
-				fmt.Fprint(c, "root:fixture-known-shadow:1:2:3:\r\n__END__\r\n# ")
-				r.ReadString('\n')
-				fmt.Fprint(c, "root:fixture-known-shadow:1:2:3:\r\n__END__\r\n# ")
+				probe, _ := r.ReadString('\n')
+				fmt.Fprint(c, "\r\n"+strings.ReplaceAll(strings.TrimSpace(strings.TrimPrefix(probe, "echo ")), "'", "")+"\r\n# ")
+				for i := 0; i < 2; i++ {
+					query, _ := r.ReadString('\n')
+					parts := strings.Split(query, "; echo ")
+					if len(parts) != 2 {
+						return
+					}
+					end := strings.Trim(strings.TrimSpace(parts[1]), "'")
+					fmt.Fprintf(c, "root:fixture-known-shadow:1:2:3:\r\n%s\r\n# ", end)
+				}
 				r.ReadString('\n')
 				fmt.Fprint(c, "Enter the new password (minimum of 5, maximum of 8 characters), please use a combination of upper and lower case letters and numbers.")
 				r.ReadString('\n')

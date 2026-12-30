@@ -61,7 +61,7 @@ func (r PasswordRule) Check(password string) error {
 	return nil
 }
 
-var passwdPrompt = regexp.MustCompile(`(?i)(?:new (?:unix )?password|enter (?:the )?new password|retype (?:new )?(?:unix )?password)\s*:`)
+var passwdPrompt = regexp.MustCompile(`(?i)(?:new (?:unix )?password|enter (?:the )?new password|retype (?:new )?(?:unix )?password|re-enter (?:new )?password)\s*:`)
 var policyPrompt = regexp.MustCompile(`(?i)(?:letters and (?:numbers|digits)|maximum\s*(?:of\s*)?\d+\s*characters\s*[)）]\s*[:：])`)
 var rejectedPrompt = regexp.MustCompile(`(?i)(?:bad password|password (?:is )?(?:too short|too long|unchanged)|passwords? (?:do not|don't) match)[^\r\n]*[\r\n]`)
 
@@ -80,3 +80,7 @@ func passwordPromptEnd(text string) int {
 func (t *TelnetClient) readPasswordPrompt(description string) (string, error) {
 	return t.readExpected(timeout, description, func(text string) bool { return passwordPromptEnd(text) > 0 })
 }
+
+var passwordConfirmPrompt = regexp.MustCompile(`(?i)(?:retype (?:new )?(?:unix )?password|re-enter (?:new )?password)\s*:`)
+var passwordChangeSuccess = regexp.MustCompile(`(?im)(?:^|[\r\n])\s*(?:password changed|passwd: password updated successfully)\s*(?:[\r\n]|$)`)
+var passwordChangeFailure = regexp.MustCompile(`(?i)(?:authentication token manipulation error|password unchanged|passwords? (?:do not|don't) match|permission denied|bad password)`)

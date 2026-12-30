@@ -2,9 +2,12 @@ package ftp
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"regexp"
@@ -36,9 +39,11 @@ var (
 )
 
 type TelnetClient struct {
-	conn   net.Conn
-	reader *bufioReader
-	writer *bufioWriter
+	conn         net.Conn
+	reader       *bufioReader
+	writer       *bufioWriter
+	shellChecked bool
+	waitDuration time.Duration // test override; production defaults to timeout
 }
 
 // 关闭连接
@@ -124,7 +129,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("读取改密前密码状态失败: %w", err)
 	}
-	if err := t.sendCommand(fmt.Sprintf("passwd; echo %s", marker)); err != nil {
+	if err := t.sendCommand("passwd"); err != nil {
 		return "", fmt.Errorf("passwd命令执行失败: %v", err)
 	}
 
@@ -145,17 +150,22 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("未收到确认密码提示；状态未确认，请人工核对: %w", err)
 	}
-	if !strings.Contains(strings.ToLower(confirm), "retype") {
+	if !passwordConfirmPrompt.MatchString(confirm) {
 		return "", &PasswordRuleError{Rule: ParsePasswordRule(prompt + confirm)}
 	}
 	if err := t.WriteLine(password); err != nil {
 		return "", fmt.Errorf("再次写入密码失败，状态未确认")
 	}
 
-	// 等待 passwd 执行结束
-	_, err = t.readNamedUntil(timeout, "passwd执行完成标记", "\n"+marker)
+	// Wait for the device's explicit result, never replay the mutation.
+	result, err := t.readExpected(timeout, "passwd执行结果（Password changed）", func(text string) bool {
+		return passwordChangeSuccess.MatchString(normalizeLines(text)) || passwordChangeFailure.MatchString(text)
+	})
 	if err != nil {
-		return "", fmt.Errorf("密码修改完成后未返回 marker: %v", err)
+		return "", fmt.Errorf("已提交两次密码，改密结果未知，未自动重试: %w", err)
+	}
+	if passwordChangeFailure.MatchString(result) {
+		return "", fmt.Errorf("设备返回passwd失败，密码状态未确认，请核对设备")
 	}
 
 	hash, err := t.GetShadowHash("root")
@@ -170,18 +180,56 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 
 // ===================== 获取shadow字符串 =====================
 func (t *TelnetClient) GetShadowHash(username string) (string, error) {
-	// grep 后追加 marker
-	cmd := fmt.Sprintf("grep '^%s:' /etc/shadow; echo %s", username, marker)
-	if err := t.sendCommand(cmd); err != nil {
-		return "", err
+	if !regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`).MatchString(username) {
+		return "", fmt.Errorf("无效账号名称")
+	}
+	duration := t.waitDuration
+	if duration <= 0 {
+		duration = timeout
+	}
+	var resp string
+	var err error
+	// A fresh marker per probe/query prevents a late response satisfying a retry.
+	for attempt := 0; attempt < 2; attempt++ {
+		if !t.shellChecked {
+			probe := freshMarker()
+			// Split the literal so terminal command echo cannot satisfy the probe.
+			if err = t.WriteLine("echo '" + probe[:12] + "'" + "'" + probe[12:] + "'"); err != nil {
+				return "", err
+			}
+			_, err = t.readExpected(duration, "shell探测独立标记行", func(text string) bool { return hasMarkerLine(text, probe) })
+			if err != nil {
+				slog.Warn("telnet readonly probe failed", "attempt", attempt+1, "error", err)
+				if attempt == 0 && isReadTimeout(err) {
+					t.setCRLF()
+					continue
+				}
+				return "", fmt.Errorf("登录后shell探测失败（可能非shell、命令未提交或响应格式不兼容）；未自动重放改密: %w", err)
+			}
+			t.shellChecked = true
+		}
+		end := freshMarker()
+		command := fmt.Sprintf("grep '^%s:' /etc/shadow; echo '%s'", username, end)
+		if attempt == 1 {
+			command = fmt.Sprintf("grep '^%s:' /etc/shadow\necho '%s'", username, end)
+		}
+		if err = t.WriteLine(command); err != nil {
+			return "", err
+		}
+		resp, err = t.readExpected(duration, "密码状态读取完成标记", func(text string) bool { return hasMarkerLine(text, end) })
+		if err == nil {
+			break
+		}
+		slog.Warn("telnet readonly query failed", "attempt", attempt+1, "response_bytes", len(resp), "has_cr", strings.Contains(resp, "\r"), "has_lf", strings.Contains(resp, "\n"), "error", err)
+		if attempt == 0 && isReadTimeout(err) {
+			t.setCRLF()
+			t.shellChecked = false
+			continue
+		}
+		return "", fmt.Errorf("密码状态只读查询失败（已尝试兼容模式；未重放改密）: %w", err)
 	}
 
-	resp, err := t.readNamedUntil(timeout, "密码状态读取完成标记", "\n"+marker)
-	if err != nil {
-		return "", err
-	}
-
-	for _, line := range strings.Split(resp, "\n") {
+	for _, line := range strings.Split(normalizeLines(resp), "\n") {
 		line = strings.ReplaceAll(line, "\x00", "")
 		line = strings.TrimRight(line, "\r\n") // 只去掉换行，不删除中间字符
 
@@ -194,7 +242,17 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("shadow entry not found")
+	lower := strings.ToLower(resp)
+	if strings.Contains(lower, "permission denied") {
+		return "", fmt.Errorf("密码状态读取被设备拒绝：当前账号无读取权限")
+	}
+	if strings.Contains(lower, "no such file") {
+		return "", fmt.Errorf("设备不存在密码状态文件 /etc/shadow")
+	}
+	if strings.Contains(lower, "not found") || strings.Contains(lower, "unknown command") {
+		return "", fmt.Errorf("设备不支持密码状态读取命令，未取得账号状态")
+	}
+	return "", fmt.Errorf("设备已返回完成标记，但未找到目标账号的密码状态")
 }
 
 // ===================== shadow字符串写入文件 =====================
@@ -321,6 +379,7 @@ func ClearDefaultTelnetPort() {
 // bufioWriter 封装，自动 GBK 编码 + flush
 type bufioWriter struct {
 	writer *net.Conn
+	ending string
 }
 
 func newBufioWriter(conn net.Conn) *bufioWriter {
@@ -328,7 +387,7 @@ func newBufioWriter(conn net.Conn) *bufioWriter {
 }
 
 func (w *bufioWriter) WriteLine(data string) error {
-	gbkData, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(data + "\n"))
+	gbkData, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(strings.ReplaceAll(data, "\n", w.lineEnd()) + w.lineEnd()))
 	if err != nil {
 		return err
 	}
@@ -396,3 +455,31 @@ func (r *bufioReader) Read(p []byte) (int, error) {
 
 	return copy(p, utf8Data), readErr
 }
+
+func (w *bufioWriter) lineEnd() string {
+	if w.ending != "" {
+		return w.ending
+	}
+	return "\n"
+}
+func (t *TelnetClient) setCRLF() { t.writer.ending = "\r\n" }
+func freshMarker() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return "__ANYTIME_" + hex.EncodeToString(b[:]) + "__"
+}
+func normalizeLines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\x00", ""), "\r\n", "\n"), "\r", "\n")
+}
+func hasMarkerLine(s, marker string) bool {
+	lines := strings.Split(normalizeLines(s), "\n")
+	for _, line := range lines[:len(lines)-1] {
+		if strings.TrimSpace(line) == marker {
+			return true
+		}
+	}
+	return false
+}
+func isReadTimeout(err error) bool { var ne net.Error; return errors.As(err, &ne) && ne.Timeout() }
