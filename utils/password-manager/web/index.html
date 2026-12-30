@@ -5,637 +5,116 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>密码管理后台</title>
   <style>
-
-    :root {
-      color-scheme: light;
-      --bg: #f4f7ff;
-      --surface: #edf2fb;
-      --surface-strong: #fafcff;
-      --surface-soft: #e5edfa;
-      --line: #c5d0e4;
-      --line-strong: #98accd;
-      --text: #1c2434;
-      --muted: #344057;
-      --primary: #314c7e;
-      --primary-strong: #dbe6f9;
-      --danger: #68223b;
-      --success: #1e4936;
-      --overlay: rgba(28,36,52,.32);
-      --elevation-sm: none;
-      --elevation-lg: 0 16px 48px rgba(28,36,52,.18);
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      background: var(--surface-strong);
-      color: var(--text);
-      position: relative;
-      min-height: 100vh;
-      overflow-x: hidden;
-    }
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      background-image: none;
-      background-size: 56px 56px;
-      mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.03));
-    }
-    body::after {
-      content: '';
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      background: var(--surface-strong);
-      filter: blur(12px);
-      opacity: 0.45;
-    }
-    .wrap {
-      max-width: 1540px;
-      margin: 0 auto;
-      padding: 24px;
-      position: relative;
-      z-index: 1;
-    }
-    .header {
-      display: flex;
-      gap: 12px;
-      align-items: flex-end;
-      justify-content: space-between;
-      margin-bottom: 16px;
-      padding: 18px 20px;
-      border: 1px solid rgba(151, 168, 211, 0.16);
-      border-radius: 34px;
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-
-
-      position: relative;
-      overflow: hidden;
-    }
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-      position: relative;
-      z-index: 1;
-    }
-    .clock {
-      padding: 10px 14px;
-      border-radius: 999px;
-      border: 1px solid rgba(147, 170, 225, 0.22);
-      background: var(--surface-strong);
-      color: var(--text);
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 0;
-      white-space: nowrap;
-
-
-      box-shadow: var(--elevation-sm);
-    }
-    .clock-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(147, 170, 225, 0.18);
-      background: var(--surface-strong);
-      color: var(--text);
-      font-size: 12px;
-      line-height: 1;
-      box-shadow: var(--elevation-sm);
-    }
-    .title h1 {
-      margin: 0;
-      font-size: 30px;
-      letter-spacing: 0.2px;
-      font-weight: 700;
-      text-shadow: 0 0 18px rgba(150, 173, 255, 0.16);
-    }
-    .title p {
-      margin: 8px 0 0;
-      color: var(--text);
-      line-height: 1.5;
-      text-shadow: 0 0 12px rgba(255, 255, 255, 0.18);
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: 320px minmax(0, 1fr);
-      gap: 18px;
-      padding: 16px;
-      border-radius: 40px;
-      border: 1px solid rgba(153, 171, 214, 0.18);
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-      align-items: start;
-      position: relative;
-    }
-    .card {
-      position: relative;
-      overflow: hidden;
-      background: var(--surface-strong);
-      border: 1px solid rgba(154, 171, 214, 0.18);
-      border-radius: 34px;
-      padding: 18px;
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .grid > .card:first-child {
-      position: sticky;
-      top: 18px;
-      max-height: calc(100vh - 36px);
-      overflow: auto;
-    }
-    .grid > .card:first-child::-webkit-scrollbar {
-      width: 8px;
-    }
-    .grid > .card:first-child::-webkit-scrollbar-thumb {
-      background: var(--surface-strong);
-      border-radius: 999px;
-      box-shadow: var(--elevation-sm);
-    }
-    .grid > .card:last-child {
-      padding: 18px 18px 16px;
-      background: var(--surface-strong);
-    }
-    .card h2 {
-      margin: 0 0 12px;
-      font-size: 17px;
-      letter-spacing: 0.2px;
-      color: var(--text);
-      text-shadow: 0 0 10px rgba(173, 197, 255, 0.1);
-    }
-    .row {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 12px;
-    }
-    .field {
-      flex: 1 1 160px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-bottom: 10px;
-    }
-    label {
-      font-size: 13px;
-      color: var(--text);
-    }
-    input, select {
-      width: 100%;
-      border: 1px solid rgba(142, 161, 205, 0.22);
-      border-radius: 20px;
-      padding: 12px 13px;
-      font-size: 14px;
-      background: var(--surface-strong);
-      color: var(--text);
-      box-shadow: var(--elevation-sm);
-    }
-    input:focus, select:focus {
-      outline: 2px solid rgba(142, 168, 255, 0.2);
-      border-color: var(--primary);
-      box-shadow: var(--elevation-sm);
-    }
-    .btn {
-      border: 0;
-      border-radius: 999px;
-      padding: 10px 16px;
-      font-size: 14px;
-      cursor: pointer;
-      background: var(--surface-strong);
-      color: var(--text);
-      font-weight: 600;
-      border: 1px solid rgba(164, 181, 230, 0.28);
-      box-shadow: var(--elevation-sm);
-    }
-    .btn.secondary {
-      background: var(--surface-strong);
-      color: var(--text);
-      box-shadow: var(--elevation-sm);
-    }
-    .btn.danger {
-      background: var(--surface-strong);
-      color: var(--text);
-    }
-    .btn.ghost {
-      background: var(--surface-strong);
-      color: var(--text);
-      border: 1px solid rgba(166, 183, 224, 0.22);
-      box-shadow: var(--elevation-sm);
-    }
-    .btn + .btn { margin-left: 8px; }
-    .toolbar {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 12px;
-      align-items: center;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background: var(--surface-strong);
-      color: var(--text);
-    }
-    th, td {
-      border-bottom: 1px solid rgba(148, 164, 214, 0.14);
-      padding: 10px 8px;
-      text-align: left;
-      font-size: 14px;
-      vertical-align: middle;
-    }
-    .pwd {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      letter-spacing: 0;
-    }
-    th {
-      background: var(--surface-strong);
-      color: var(--text);
-      position: sticky;
-      top: 0;
-      z-index: 1;
-
-    }
-    .status {
-      margin-top: 8px;
-      font-size: 13px;
-      color: var(--text);
-      min-height: 20px;
-      line-height: 1.45;
-    }
-    .stat {
-      display: flex;
-      gap: 12px;
-      align-items: stretch;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-    .stat .mini {
-      flex: 1 1 0;
-      background: var(--surface-strong);
-      border: 1px solid rgba(153, 171, 214, 0.14);
-      border-radius: 24px;
-      padding: 14px 18px;
-      min-height: 78px;
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .page-overview {
-      margin-bottom: 16px;
-    }
-    .page-overview .mini {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    .page-overview .mini:first-child {
-      flex: 0 0 280px;
-    }
-    .page-overview .mini:last-child {
-      flex: 1 1 auto;
-      background: var(--surface-strong);
-      border: 1px solid rgba(153, 171, 214, 0.18);
-      box-shadow: var(--elevation-sm);
-    }
-    .mini .num {
-      font-size: 24px;
-      font-weight: 700;
-      line-height: 1.1;
-      color: var(--text);
-    }
-    .mini .lab {
-      color: var(--text);
-      font-size: 13px;
-      margin-top: 4px;
-    }
-    .mini .ratio {
-      color: var(--text);
-      font-size: 12px;
-      margin-top: 6px;
-      line-height: 1.35;
-    }
-    .page-overview .mini .num {
-      font-size: 26px;
-    }
-    .page-overview .mini:first-child {
-      flex-direction: column;
-      align-items: flex-start;
-      justify-content: center;
-    }
-    .holo-time {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      justify-content: center;
-      gap: 4px;
-      text-align: right;
-      padding: 10px 14px;
-      border-radius: 999px;
-      border: 1px solid rgba(142, 168, 255, 0.22);
-      background: var(--surface-strong);
-      color: var(--text);
-      font-size: 18px;
-      font-weight: 700;
-      line-height: 1;
-      letter-spacing: 0.2px;
-      font-variant-numeric: tabular-nums;
-      box-shadow: var(--elevation-sm);
-    }
-    .holo-time .time-line {
-      font-size: 18px;
-      font-weight: 700;
-      line-height: 1.1;
-      letter-spacing: 0.2px;
-      font-variant-numeric: tabular-nums;
-      color: var(--text);
-    }
-    .holo-time .op-line {
-      font-size: 12px;
-      line-height: 1.1;
-      color: var(--text);
-      letter-spacing: 0;
-      white-space: nowrap;
-    }
-    .page-overview .mini .lab {
-      text-transform: none;
-    }
-    .section-bar {
-      border: 1px solid rgba(153, 171, 214, 0.16);
-      border-radius: 30px;
-      padding: 16px;
-      background: var(--surface-strong);
-      margin-bottom: 10px;
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .section-bar h2 {
-      margin: 0 0 12px;
-      font-size: 16px;
-      color: var(--text);
-    }
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: var(--surface-strong);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      padding: 16px;
-
-
-    }
-    .modal {
-      width: min(760px, 100%);
-      max-height: 80vh;
-      overflow: auto;
-      background: var(--surface-strong);
-      border-radius: 30px;
-      border: 1px solid rgba(153, 171, 214, 0.2);
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .modal-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 16px;
-      border-bottom: 1px solid rgba(148, 164, 214, 0.18);
-      background: var(--surface-strong);
-    }
-    .modal-head h3 {
-      margin: 0;
-      font-size: 18px;
-      color: var(--text);
-      text-shadow: 0 0 12px rgba(173, 197, 255, 0.08);
-    }
-    .modal-body {
-      padding: 16px;
-      white-space: pre-wrap;
-      word-break: break-word;
-      line-height: 1.6;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 13px;
-      color: var(--text);
-      box-shadow: var(--elevation-sm);
-    }
-    .readonly {
-      background: var(--surface-strong);
-      color: var(--text);
-      cursor: not-allowed;
-    }
-    .table-shell {
-      position: relative;
-      border: 1px solid rgba(153, 171, 214, 0.18);
-      border-radius: 30px;
-      overflow: hidden;
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .table-shell table {
-      border: 0;
-      position: relative;
-      z-index: 1;
-    }
-    .timeline-shell {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      max-height: 420px;
-      overflow: auto;
-      padding-right: 2px;
-    }
-    .timeline-item {
-      position: relative;
-      padding: 14px 16px 14px 18px;
-      border: 1px solid rgba(153, 171, 214, 0.18);
-      border-radius: 26px;
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .timeline-item::before {
-      content: '';
-      position: absolute;
-      left: 10px;
-      top: 18px;
-      bottom: 18px;
-      width: 2px;
-      background: var(--surface-strong);
-    }
-    .timeline-dot {
-      position: absolute;
-      left: 4px;
-      top: 18px;
-      width: 14px;
-      height: 14px;
-      border-radius: 50%;
-      background: var(--surface-strong);
-      border: 3px solid rgba(255, 255, 255, 0.82);
-      box-shadow: var(--elevation-sm);
-    }
-    .timeline-head {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px 10px;
-      align-items: center;
-      margin-left: 18px;
-    }
-    .timeline-title {
-      font-weight: 700;
-      color: var(--text);
-    }
-    .timeline-meta {
-      color: var(--text);
-      font-size: 12px;
-    }
-    .timeline-body {
-      margin-top: 12px;
-      margin-left: 18px;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px 16px;
-    }
-    .timeline-field {
-      min-width: 0;
-    }
-    .timeline-label {
-      color: var(--text);
-      font-size: 12px;
-      margin-bottom: 4px;
-    }
-    .timeline-value {
-      color: var(--text);
-      font-size: 14px;
-      word-break: break-word;
-    }
-    .timeline-actions {
-      margin-top: 12px;
-      margin-left: 18px;
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .history-panel {
-      display: none;
-      margin-top: 14px;
-      padding: 16px;
-      border: 1px solid rgba(153, 171, 214, 0.16);
-      border-radius: 26px;
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-
-
-    }
-    .history-panel.active {
-      display: block;
-    }
-    .tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--surface-strong);
-      color: var(--text);
-      font-size: 12px;
-      line-height: 1;
-      border: 1px solid rgba(153, 171, 214, 0.18);
-      box-shadow: var(--elevation-sm);
-    }
-    .tag.online {
-      background: var(--surface-strong);
-      color: var(--text);
-      border: 1px solid rgba(107, 216, 160, 0.22);
-    }
-    .tag.offline {
-      background: var(--surface-strong);
-      color: var(--text);
-      border: 1px solid rgba(255, 182, 205, 0.24);
-    }
-    .muted-box {
-      border: 1px dashed rgba(153, 171, 214, 0.24);
-      border-radius: 20px;
-      padding: 12px;
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-    }
-    .section-bar h2, .card h2 {
-      color: var(--text);
-    }
-    .btn:hover {
-      transform: translateY(-1px);
-      filter: brightness(1.01);
-    }
-    .btn:active {
-      transform: translateY(0);
-    }
-    .table-shell tbody tr:hover {
-      background: var(--surface-strong);
-      box-shadow: var(--elevation-sm);
-    }
-    input::placeholder {
-      color: var(--text);
-    }
-    @media (max-width: 960px) {
-      .grid { grid-template-columns: 1fr; }
-      .grid > .card:first-child {
-        position: static;
-        max-height: none;
-        overflow: visible;
-      }
-      .stat {
-        flex-direction: column;
-      }
-      .page-overview .mini:first-child {
-        flex: 1 1 auto;
-      }
-    }
-    .password-mode { margin: 0 0 16px; padding: 16px; border: 0; background: var(--surface-strong); }
-    .password-mode label { display: inline-flex; align-items: center; gap: 8px; margin-right: 16px; }
-    .password-mode input { width: auto; accent-color: var(--text); }
-    .password-mode p { color: var(--text); }
-    :is(button, input, select):focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
-    :is(button, input, select):disabled { opacity: .65; cursor: not-allowed; }
-    :is(button, input, select):active { outline-color: var(--text); }
-    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-
-    body { background: var(--bg); }
-    body::before, body::after, .modal::before { display: none; }
-    .modal-backdrop { background: var(--overlay); }
-    .modal { background: var(--surface-strong); box-shadow: var(--elevation-lg); }
-    .modal-card { background: var(--surface-strong); box-shadow: var(--elevation-lg); }
-    .btn.secondary, .clock, .tag, .password-mode { background: var(--primary-strong); }
-    .tag.online { color: var(--success); }
-    .tag.offline, .btn.danger { color: var(--danger); }
-    .btn:hover { background: var(--surface-soft); }
-    .btn:active { background: var(--primary-strong); }
-    input:hover, select:hover { border-color: var(--primary); }
-    tbody tr:hover { background: var(--surface); }
+:root {
+ color-scheme: light;
+ --bg: #f1f5f9; --surface: #e2e8f0; --surface-strong: #ffffff; --surface-soft: #f8fafc;
+ --text: #182332; --muted: #3d4c60; --primary: #115e59; --primary-strong: #ccfbf1;
+ --line: #cbd5e1; --line-strong: #64748b; --danger: #881337; --success: #14532d;
+ --overlay: rgba(15,23,42,.48); --elevation-sm: none; --elevation-lg: 0 24px 64px rgba(15,23,42,.2);
+ --space-1: 8px; --space-2: 16px; --space-3: 24px; --space-4: 32px;
+ --type-small: .875rem; --type-body: 1rem; --type-title: 1.5625rem; --type-display: 2rem;
+ --radius-panel: 8px; --sheet-width: 720px; --target-size: 48px; --page-width: 1680px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--type-small)/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+button,input,select { font: inherit; }
+.wrap { max-width: var(--page-width); margin: auto; padding: var(--space-3); }
+.header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.title h1 { font-size: var(--type-title); margin: 0; font-weight: 700; }
+.title p { margin: var(--space-1) 0 0; color: var(--muted); }
+.header-right { text-align: right; font-variant-numeric: tabular-nums; }
+.clock-label { color: var(--muted); }
+.clock { font-weight: 600; }
+.workspace-nav { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-strong); margin-bottom: var(--space-3); border-radius: var(--radius-panel); }
+.workspace-nav strong { color: var(--primary); margin-right: auto; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:active { color: var(--text); }
+.stat { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); margin-bottom: var(--space-3); }
+.stat .mini { background: var(--surface-strong); padding: var(--space-3); border-radius: var(--radius-panel); }
+.mini .num { font-size: var(--type-display); font-weight: 700; font-variant-numeric: tabular-nums; }
+.mini .lab,.ratio,.op-line { color: var(--muted); }
+.time-line { font-size: var(--type-title); font-weight: 600; font-variant-numeric: tabular-nums; }
+.grid { display: grid; grid-template-columns: 304px minmax(0,1fr); gap: var(--space-3); align-items: start; }
+.card { min-width: 0; background: var(--surface-strong); padding: var(--space-3); border-radius: var(--radius-panel); }
+h2 { font-size: var(--type-body); margin: 0 0 var(--space-2); font-weight: 650; }
+h3 { font-size: var(--type-title); margin: 0; }
+.row,.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
+.field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin-bottom: var(--space-2); flex: 1 1 160px; }
+label { color: var(--muted); font-weight: 500; }
+input,select { width: 100%; min-height: var(--target-size); border: 1px solid var(--line-strong); border-radius: var(--space-1); background: var(--surface-strong); color: var(--text); padding: var(--space-1) var(--space-2); }
+input::placeholder { color: var(--muted); }
+input[type=checkbox],input[type=radio] { width: auto; min-height: auto; accent-color: var(--primary); }
+input[type=file] { max-width: 100%; padding: var(--space-1); }
+input:hover,select:hover { border-color: var(--primary); }
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--target-size); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--space-1); font-weight: 600; color: var(--surface-strong); background: var(--primary); cursor: pointer; }
+.btn.secondary { color: var(--text); background: var(--surface); }
+.btn.ghost { background: var(--surface-soft); color: var(--muted); }
+.btn.danger { color: var(--danger); background: var(--surface-soft); }
+.btn:hover { background: var(--primary-strong); color: var(--text); }
+.btn:active { background: var(--surface); color: var(--text); }
+:is(button,input,select,a,summary,[tabindex]):focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+:is(button,input,select):disabled { opacity: .65; cursor: not-allowed; }
+.section-bar { background: var(--surface-soft); padding: var(--space-2); border-radius: var(--radius-panel); margin-bottom: var(--space-3); }
+.status { margin-top: var(--space-1); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+.table-shell { max-width: 100%; overflow: auto; border-radius: var(--space-1); }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th,td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--surface); color: var(--text); z-index: 1; font-weight: 600; }
+tbody tr:hover { background: var(--surface-soft); }
+td .btn { min-height: var(--space-4); }
+.pwd { overflow-wrap: anywhere; }
+.tag { display: inline-flex; padding: 0 var(--space-1); border-radius: var(--space-1); color: var(--text); background: var(--surface); font-weight: 600; }
+.tag.online { color: var(--success); }
+.tag.offline { color: var(--danger); }
+.modal-backdrop { display: none; position: fixed; inset: 0; z-index: 1000; padding: var(--space-2); background: var(--overlay); align-items: center; justify-content: center; }
+.modal { width: min(760px,100%); max-height: 90dvh; overflow: auto; background: var(--surface-strong); border-radius: var(--radius-panel); box-shadow: var(--elevation-lg); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--line); }
+.modal-body { padding: var(--space-3); line-height: 1.6; overflow-wrap: anywhere; }
+.readonly { background: var(--surface); }
+.history-panel { display: none; margin-top: var(--space-3); padding: var(--space-2); background: var(--surface-soft); }
+.history-panel.active { display: block; }
+.timeline-shell { max-height: 480px; overflow: auto; }
+.timeline-item { padding: var(--space-2); margin-bottom: var(--space-2); background: var(--surface-strong); }
+.timeline-head,.timeline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.timeline-title { font-weight: 600; }
+.timeline-body { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin: var(--space-2) 0; }
+.timeline-label,.timeline-meta { color: var(--muted); }
+.timeline-value { overflow-wrap: anywhere; }
+.password-mode { border: 0; margin: 0 0 var(--space-3); padding: var(--space-2); background: var(--surface-soft); }
+.password-mode label { display: inline-flex; gap: var(--space-1); margin-right: var(--space-2); }
+@media(max-width: 1100px) { .grid { grid-template-columns: minmax(0,1fr); } }
+@media(max-width: 600px) { .wrap { padding: var(--space-2); } .header { align-items: flex-start; flex-direction: column; } .header-right { text-align: left; } .stat { grid-template-columns: minmax(0,1fr); } .card { padding: var(--space-2); } .workspace-nav { flex-wrap: wrap; padding: var(--space-2); gap: var(--space-2); } .timeline-body { grid-template-columns: minmax(0,1fr); } }
+@media(prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; transition: none !important; } }
+    .batch-sheet { width: min(var(--sheet-width), 100%); border-radius: var(--radius-panel); }
+    .batch-sheet .modal-head, .batch-sheet .modal-body { padding: var(--space-3); }
+    .batch-sheet h3 { font-size: var(--type-title); margin: 0; }
+    .batch-sheet h4 { font-size: var(--type-body); margin: 0 0 var(--space-1); }
+    .batch-caption { margin: var(--space-1) 0 0; color: var(--muted); }
+    .batch-scope, .batch-feedback { padding: var(--space-2); background: var(--surface); margin-bottom: var(--space-3); border-radius: var(--space-1); }
+    .batch-scope .status, .batch-feedback .status { margin: 0; overflow-wrap: anywhere; }
+    .batch-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+    .batch-fields .field { margin: 0; min-width: 0; }
+    .batch-wide { grid-column: 1 / -1; }
+    .batch-sheet input:not([type=radio]):not([type=checkbox]) { min-height: var(--target-size); font-size: var(--type-body); }
+    .batch-reboot { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) 0; margin: var(--space-2) 0; color: var(--text); cursor: pointer; }
+    .batch-reboot input { width: auto; margin-top: var(--space-1); accent-color: var(--primary); }
+    .batch-reboot small { display: block; font-size: var(--type-body); line-height: 1.6; margin-top: var(--space-1); color: var(--muted); }
+    .batch-actions { display: flex; justify-content: space-between; gap: var(--space-2); }
+    .batch-actions button { min-height: var(--target-size); }
+    .debug-panel summary { cursor: pointer; padding: var(--space-2) 0; color: var(--muted); }
+    .debug-panel summary:hover { color: var(--primary); }
+    .debug-panel summary:focus-visible { outline: 3px solid var(--text); }
+    .debug-panel summary:active { color: var(--text); }
+    @media (max-width: 600px) { .batch-fields { grid-template-columns: minmax(0, 1fr); } .batch-sheet .modal-head, .batch-sheet .modal-body { padding: var(--space-2); } .batch-actions { flex-wrap: wrap; } }
 </style>
 </head>
 <body>
   <div class="wrap">
     <div class="header">
       <div class="title">
-        <h1>设备与密码管理</h1>
-        <p>支持手动添加设备、Excel 导入导出、批量改密和历史回滚。</p>
+        <h1>设备管理</h1>
+        <p>管理设备连接，执行批量维护，追踪每一次密码变更。</p>
       </div>
       <div class="header-right">
         <div class="clock-label">当前时间</div>
@@ -643,6 +122,7 @@
       </div>
     </div>
 
+    <nav class="workspace-nav" aria-label="工作台导航"><strong>KC521B 工作台</strong><a href="#deviceWorkspace">设备管理</a><a href="#jobTableWrap">改密任务</a><a href="#historyPanel" onclick="openDeviceHistoryPanel()">操作记录</a></nav>
     <div class="stat page-overview">
       <div class="mini">
         <div class="lab">设备总数</div>
@@ -660,7 +140,8 @@
 
     <div class="grid">
       <div class="card">
-        <div class="section-bar">
+        <details class="section-bar debug-panel" id="debugPanel">
+          <summary>联调工具（按需展开）</summary>
           <h2>联调模式</h2>
           <div class="tag" id="mockTag">联调未启动</div>
           <div class="toolbar" style="margin-top:10px;">
@@ -680,7 +161,7 @@
           </div>
           <div class="status" id="mockLockStatus">默认未显示联调控制，需输入一级密码后解锁。</div>
           <div class="status" id="mockStatus"></div>
-        </div>
+        </details>
 
         <h2>手动添加设备</h2>
         <div class="field">
@@ -740,7 +221,7 @@
         </p>
       </div>
 
-      <div class="card">
+      <div class="card" id="deviceWorkspace">
         <div class="section-bar">
           <div class="toolbar" style="justify-content:space-between;align-items:center;margin-bottom:10px;">
             <h2 style="margin:0;font-size:16px;">设备列表</h2>
@@ -797,20 +278,20 @@
           <button class="btn ghost" onclick="jumpToPage()">跳转</button>
         </div>
 
-        <div class="table-shell" style="overflow:auto; max-height: calc(100vh - 252px);">
+        <div class="table-shell" tabindex="0" role="region" aria-label="设备与任务数据表" style="overflow:auto; max-height: calc(100vh - 252px);">
           <table>
             <thead>
               <tr>
-                <th><input id="selectAll" type="checkbox" onchange="toggleSelectAll(this.checked)"></th>
-                <th>ID</th>
-                <th>名称</th>
-                <th>IP</th>
-                <th>端口</th>
-                <th>所属分行</th>
-                <th>设备位置</th>
-                <th>状态</th>
-                <th>在线</th>
-                <th>操作</th>
+                <th scope="col"><input id="selectAll" type="checkbox" onchange="toggleSelectAll(this.checked)"></th>
+                <th scope="col">ID</th>
+                <th scope="col">名称</th>
+                <th scope="col">IP</th>
+                <th scope="col">端口</th>
+                <th scope="col">所属分行</th>
+                <th scope="col">设备位置</th>
+                <th scope="col">状态</th>
+                <th scope="col">在线</th>
+                <th scope="col">操作</th>
               </tr>
             </thead>
             <tbody id="deviceTable"></tbody>
@@ -850,17 +331,14 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="batchModal">
-    <div class="modal">
+  <div class="modal-backdrop" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchTitle">
+    <div class="modal batch-sheet">
       <div class="modal-head">
-        <h3>批量改密</h3>
-        <button class="btn ghost" onclick="closeBatchModal()">关闭</button>
+        <div><h3 id="batchTitle">批量改密</h3><p class="batch-caption">确认设备范围，完成一次维护操作。</p></div>
+        <button id="batchClose" class="btn ghost" onclick="closeBatchModal()">关闭</button>
       </div>
       <div class="modal-body">
-        <div class="muted-box" style="margin-bottom:12px;">
-          <div class="status" id="batchStatus" role="status" aria-live="polite"></div>
-          <div class="status" id="batchSelectionStatus"></div>
-        </div>
+        <section class="batch-scope"><h4>设备范围</h4><div class="status" id="batchSelectionStatus"></div></section>
         {{if .AllowCustomPassword}}
         <fieldset class="password-mode" id="batchModeGroup">
           <legend>密码更新方式</legend>
@@ -869,34 +347,18 @@
           <p id="batchPasswordHelp">自定义密码需符合设备规则。</p>
         </fieldset>
         {{end}}
-        <div class="row">
-          {{if .AllowCustomPassword}}<div class="field" style="flex:1 1 220px;">
+        <div class="batch-fields">
+          {{if .AllowCustomPassword}}<div class="field batch-wide">
             <label for="batchPassword">自定义新密码</label>
-            <input id="batchPassword" aria-describedby="batchPasswordHelp" type="password" autocomplete="new-password" placeholder="以设备规则为准，常见5–8位且包含大小写字母和数字">
-          </div>
-          {{end}}<div class="field" style="flex:1 1 220px;">
-            <label>操作人</label>
-            <input id="batchOperator" type="text" placeholder="例如：张三">
-          </div>
-          <div class="field" style="flex:1 1 260px;">
-            <label>备注</label>
-            <input id="batchRemark" type="text" placeholder="例如：2026年批量改密">
-          </div>
-          <div class="field" style="flex:1 1 220px;">
-            <label>鉴定密码</label>
-            <input id="batchAuthPassword" type="password" placeholder="mock36@123">
-          </div>
-          <div class="field" style="flex:1 1 180px;">
-            <label>
-              <input id="batchReboot" type="checkbox" style="width:auto;vertical-align:middle;margin-right:6px;">
-              改密后重启设备
-            </label>
-          </div>
+            <input id="batchPassword" aria-describedby="batchPasswordHelp" type="password" autocomplete="new-password" placeholder="请输入符合设备规则的新密码">
+          </div>{{end}}
+          <div class="field"><label for="batchOperator">操作人（必填）</label><input id="batchOperator" type="text" autocomplete="name" placeholder="填写执行人姓名"></div>
+          <div class="field"><label for="batchAuthPassword">鉴定密码（必填）</label><input id="batchAuthPassword" type="password" autocomplete="current-password" placeholder="请输入鉴定密码"></div>
+          <div class="field batch-wide"><label for="batchRemark">维护备注（选填）</label><input id="batchRemark" type="text" placeholder="记录本次维护原因，便于后续查询"></div>
         </div>
-        <div class="toolbar">
-          <button id="batchSubmit" class="btn secondary" onclick="submitBatchChange()">提交批量改密</button>
-          <button class="btn ghost" onclick="clearSelection()">清空选择</button>
-        </div>
+        <label class="batch-reboot" for="batchReboot"><input id="batchReboot" type="checkbox" checked><span><strong>改密后重启设备</strong><small>默认启用。设备重启期间会短暂离线，请等待验证结果。</small></span></label>
+        <section class="batch-feedback" aria-label="执行结果"><h4>执行反馈</h4><div class="status" id="batchStatus" role="status" aria-live="polite" tabindex="-1">准备就绪，提交后将在此显示进度与结果。</div></section>
+        <div class="batch-actions"><button id="batchClear" class="btn ghost" onclick="clearSelection()">清空选择</button><button id="batchSubmit" class="btn secondary" onclick="submitBatchChange()">提交批量改密</button></div>
       </div>
     </div>
   </div>
@@ -1052,7 +514,12 @@
 
     function openBatchModal() {
       document.getElementById('batchModal').style.display = 'flex';
+      if (!batchRunning && !observedBatchJob) {
+        document.getElementById('batchReboot').checked = true;
+        setStatus('batchStatus', '准备就绪，提交后将在此显示进度与结果。');
+      }
       renderBatchSelectionStatus();
+      document.getElementById('batchOperator').focus();
     }
 
     let batchRunning = false;
@@ -1061,6 +528,11 @@
       if (!allowCustomPassword) return;
       const builtin = document.querySelector('input[name="passwordMode"]:checked').value === 'builtin';
       document.getElementById('batchPassword').disabled = batchRunning || builtin;
+    }
+    function setBatchControlsBusy(busy) {
+      ['batchClose', 'batchClear', 'batchOperator', 'batchRemark', 'batchAuthPassword', 'batchReboot'].forEach(id => { document.getElementById(id).disabled = busy; });
+      document.getElementById('batchModal').setAttribute('aria-busy', String(busy));
+      document.getElementById('batchSubmit').textContent = busy ? '执行中，请等待…' : '提交批量改密';
     }
     function closeBatchModal() {
       if (batchRunning) return;
@@ -1544,6 +1016,7 @@
       }
 
       batchRunning = true;
+      setBatchControlsBusy(true);
       document.getElementById('batchSubmit').disabled = true;
       if (allowCustomPassword) document.getElementById('batchPassword').disabled = true;
       if (allowCustomPassword) document.getElementById('batchModeGroup').disabled = true;
@@ -1570,7 +1043,7 @@
             observedBatchJob = null;
             await loadHistory(); await loadJobs();
             if (status !== 'success') {
-              throw new Error((job.ErrorMessage || job.errorMessage || '批量改密未全部完成') + (status === 'needs_attention' || status === 'interrupted' ? ' 存在已改密或结果未知设备，请先核对逐设备历史，不要直接重试。' : ' 请重新输入新密码，已成功设备不要重复选择。'));
+              throw new Error((job.ErrorMessage || job.errorMessage || '批量改密未全部完成') + (status === 'needs_attention' || status === 'interrupted' ? ' 存在已改密或结果未知设备，请先核对逐设备历史，不要直接重试。' : (allowCustomPassword ? ' 请核对失败原因，必要时调整新密码；已成功设备不要重复选择。' : ' 请核对失败原因；已成功设备不要重复选择。')));
             }
             setStatus('listStatus', '改密成功', '#15803d');
             setStatus('batchStatus', '改密成功', '#15803d');
@@ -1585,6 +1058,7 @@
         setStatus('batchStatus', '改密失败：' + (error.message || '请求结果未确认，请核对设备，不要直接重试'), '#dc2626');
       } finally {
         batchRunning = false;
+        setBatchControlsBusy(false);
         document.getElementById('batchSubmit').disabled = false;
         if (allowCustomPassword) document.getElementById('batchModeGroup').disabled = false;
         updatePasswordMode();
@@ -1887,16 +1361,16 @@
           <table>
             <thead>
               <tr>
-                <th>ID</th>
-                <th>任务名</th>
-                <th>状态</th>
-                <th>总数</th>
-                <th>成功</th>
-                <th>失败</th>
-                <th>未执行</th><th>需核对</th>
-                <th>错误</th>
-                <th>创建时间</th>
-                <th>完成时间</th>
+                <th scope="col">ID</th>
+                <th scope="col">任务名</th>
+                <th scope="col">状态</th>
+                <th scope="col">总数</th>
+                <th scope="col">成功</th>
+                <th scope="col">失败</th>
+                <th scope="col">未执行</th><th scope="col">需核对</th>
+                <th scope="col">错误</th>
+                <th scope="col">创建时间</th>
+                <th scope="col">完成时间</th>
               </tr>
             </thead>
             <tbody id="jobTable"></tbody>

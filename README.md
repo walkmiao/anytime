@@ -245,3 +245,16 @@ make release OUT=dist
 无参数默认启动 Web，优先使用 8080（占用时自动分配端口），自动打开浏览器。
 默认仅使用内置密码改密且不展示其值；`kc521b web --password` 允许指定密码。
 运行数据和日志位于启动工作目录的 `data/`，不是可执行文件所在目录。
+
+### 编译并启动本机程序
+
+```sh
+make run
+make run ARGS="kc521b web --password"
+make run ARGS="kc521b web --addr :9090"
+make run ARGS="--help"
+```
+
+`make run` 自动根据当前系统和架构编译最新源码，再启动 `dist/` 中对应的程序，
+Windows 自动使用 `.exe`。支持 `OUT` 自定义输出目录，运行工作目录仍为项目根目录。
+不带 `ARGS` 时沿用默认 Web 启动行为。

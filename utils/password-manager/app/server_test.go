@@ -12,7 +12,7 @@ func TestEmbeddedWebIncludesPasswordPolicyFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(html, []byte(`id="batchSubmit"`)) || !bytes.Contains(html, []byte("let batchRunning = false")) || !bytes.Contains(html, []byte("请重新输入新密码")) {
+	if !bytes.Contains(html, []byte(`id="batchSubmit"`)) || !bytes.Contains(html, []byte("let batchRunning = false")) || !bytes.Contains(html, []byte("请核对失败原因")) {
 		t.Fatal("CLI embedded page is missing policy feedback")
 	}
 	mirror, err := os.ReadFile("../web/index.html")

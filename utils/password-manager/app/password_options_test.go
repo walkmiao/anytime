@@ -29,6 +29,12 @@ func TestPasswordOptionRendering(t *testing.T) {
 		if strings.Contains(text, `id="batchModeGroup"`) != enabled {
 			t.Fatal("mode group does not match option")
 		}
+		if !strings.Contains(text, `id="batchReboot" type="checkbox" checked`) {
+			t.Fatal("reboot must be checked by default")
+		}
+		if !strings.Contains(text, `<details class="section-bar debug-panel" id="debugPanel">`) {
+			t.Fatal("debug panel must be collapsed by default")
+		}
 		// Optional export for isolated browser fixture tests, never a business server.
 		if dir := os.Getenv("KC_RENDER_FIXTURE_DIR"); dir != "" {
 			name := "default.html"

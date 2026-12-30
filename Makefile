@@ -2,10 +2,12 @@
 
 GO ?= go
 OUT ?= dist
+ARGS ?=
 
-.PHONY: help build windows linux macos release clean test
+.PHONY: help build run windows linux macos release clean test
 
 help:
+	@echo make run     - Build and run for the current OS and architecture
 	@echo make build   - Build for the current OS and architecture
 	@echo make windows - Build Windows amd64 and arm64
 	@echo make linux   - Build Linux amd64 and arm64
@@ -17,6 +19,9 @@ help:
 
 build:
 	$(GO) run ./scripts/build -out "$(OUT)" -target native
+
+run:
+	$(GO) run ./scripts/build -out "$(OUT)" -run -- $(ARGS)
 
 windows linux macos:
 	$(GO) run ./scripts/build -out "$(OUT)" -target $@

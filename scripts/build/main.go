@@ -15,11 +15,39 @@ func main() {
 	out := flag.String("out", "dist", "output directory")
 	target := flag.String("target", "native", "native, windows, linux, macos, all")
 	clean := flag.Bool("clean", false, "remove known build outputs only")
+	launch := flag.Bool("run", false, "build and launch native binary; arguments follow --")
 	flag.Parse()
+	if *launch && (*clean || *target != "native") {
+		fmt.Fprintln(os.Stderr, "-run requires native target and cannot be combined with -clean")
+		os.Exit(1)
+	}
 	if err := run(*out, *target, *clean); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if *launch {
+		cmd, err := nativeCommand(*out, flag.Args())
+		if err == nil {
+			err = cmd.Run()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			if e, ok := err.(*exec.ExitError); ok {
+				os.Exit(e.ExitCode())
+			}
+			os.Exit(1)
+		}
+	}
+}
+
+func nativeCommand(out string, args []string) (*exec.Cmd, error) {
+	path, err := filepath.Abs(filepath.Join(out, binaryName(runtime.GOOS, runtime.GOARCH)))
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(path, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd, nil
 }
 
 func run(out, target string, clean bool) error {
