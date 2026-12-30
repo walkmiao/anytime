@@ -279,15 +279,20 @@ func (s *PasswordManagerService) changeSingleDevice(jobID uint, deviceID uint, r
 	if err := stage("connect"); err != nil {
 		return fail(err)
 	}
-	client, err := ftp.NewTelnetClient(host, port)
+	if err := stage("login"); err != nil {
+		return fail(err)
+	}
+	client, workingPassword, err := loginWithFallback(host, port, device.Username, decryptedCurrentPassword)
 	if err != nil {
 		return fail(err)
 	}
 	defer client.Close()
-	if err := stage("login"); err != nil {
+	// Record the credential actually accepted by the device for traceability/rollback.
+	history.BeforePassword, err = encryptPasswordValue(workingPassword)
+	if err != nil {
 		return fail(err)
 	}
-	if err := client.Login(device.Username, decryptedCurrentPassword); err != nil {
+	if err := s.historyRepo.Update(history); err != nil {
 		return fail(err)
 	}
 	if err := stage("read_before"); err != nil {

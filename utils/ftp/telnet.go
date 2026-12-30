@@ -81,6 +81,9 @@ func (t *TelnetClient) WriteLine(data string) error {
 	return nil
 }
 
+// ErrLoginAuthentication identifies explicit credential rejection, not network failures.
+var ErrLoginAuthentication = errors.New("登录认证失败：请核对设备当前账号密码")
+
 // Login prompts are case-insensitive; credentials are sent unchanged.
 var loginNamePrompt = regexp.MustCompile(`(?i)(?:login|username)\s*[:：]`)
 var loginPasswordPrompt = regexp.MustCompile(`(?i)password\s*[:：]`)
@@ -117,7 +120,7 @@ func (t *TelnetClient) Login(username, password string) error {
 		return fmt.Errorf("未收到登录密码提示: %w", err)
 	}
 	if loginDenied.MatchString(loginText(response)) || loginNamePrompt.MatchString(loginText(response)) {
-		return fmt.Errorf("设备拒绝登录账号，未提交密码")
+		return fmt.Errorf("设备拒绝登录账号，未提交密码: %w", ErrLoginAuthentication)
 	}
 	if err := t.WriteLine(password); err != nil {
 		return fmt.Errorf("写入登录密码失败: %w", err)
@@ -131,7 +134,7 @@ func (t *TelnetClient) Login(username, password string) error {
 	}
 	text := loginText(response)
 	if loginDenied.MatchString(text) || loginNamePrompt.MatchString(text) || loginPasswordPrompt.MatchString(text) {
-		return fmt.Errorf("登录认证失败：设备拒绝凭据或重新要求登录，请核对设备当前账号密码")
+		return ErrLoginAuthentication
 	}
 	return nil
 }
