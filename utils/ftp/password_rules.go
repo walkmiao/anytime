@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // PasswordRule contains only parsed policy facts, never raw device output.
@@ -78,22 +77,6 @@ func passwordPromptEnd(text string) int {
 	return 0
 }
 
-func (t *TelnetClient) readPasswordPrompt() (string, error) {
-	deadline := time.Now().Add(10 * time.Second)
-	_ = t.conn.SetReadDeadline(deadline)
-	var text strings.Builder
-	buf := make([]byte, 1024)
-	for text.Len() < 128*1024 {
-		n, err := t.reader.Read(buf)
-		if n > 0 {
-			text.Write(buf[:n])
-			if passwordPromptEnd(text.String()) > 0 {
-				return text.String(), nil
-			}
-		}
-		if err != nil {
-			return "", fmt.Errorf("设备密码提示读取失败: %w", err)
-		}
-	}
-	return "", fmt.Errorf("设备响应超过限制")
+func (t *TelnetClient) readPasswordPrompt(description string) (string, error) {
+	return t.readExpected(timeout, description, func(text string) bool { return passwordPromptEnd(text) > 0 })
 }

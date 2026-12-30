@@ -2,6 +2,7 @@ package ftp
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -77,7 +78,7 @@ func (t *TelnetClient) WriteLine(data string) error {
 // ===================== 登录封装 =====================
 func (t *TelnetClient) Login(username, password string) error {
 	// 读取用户名提示
-	_, err := t.ReadUntil(10*time.Second, "login:", "Login:", "Username:", "username:")
+	_, err := t.readNamedUntil(timeout, "用户名提示", "login:", "Login:", "Username:", "username:")
 	if err != nil {
 		return fmt.Errorf("did not get username prompt: %v", err)
 	}
@@ -88,7 +89,7 @@ func (t *TelnetClient) Login(username, password string) error {
 	}
 
 	// 读取密码提示
-	_, err = t.ReadUntil(10*time.Second, "Password:", "password:")
+	_, err = t.readNamedUntil(timeout, "登录密码提示", "Password:", "password:")
 	if err != nil {
 		return fmt.Errorf("did not get password prompt: %v", err)
 	}
@@ -99,7 +100,7 @@ func (t *TelnetClient) Login(username, password string) error {
 	}
 
 	// 检查命令提示符
-	_, err = t.ReadUntil(10*time.Second, "$ ", "# ", "> ", "% ")
+	_, err = t.readNamedUntil(timeout, "登录后的命令提示符", "$ ", "# ", "> ", "% ")
 	if err != nil {
 		return fmt.Errorf("did not get command prompt: %v", err)
 	}
@@ -127,7 +128,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 		return "", fmt.Errorf("passwd命令执行失败: %v", err)
 	}
 
-	prompt, err := t.readPasswordPrompt()
+	prompt, err := t.readPasswordPrompt("输入新密码提示")
 	if err != nil {
 		return "", fmt.Errorf("未收到新密码提示；未提交新密码: %w", err)
 	}
@@ -140,7 +141,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	if err := t.WriteLine(password); err != nil {
 		return "", fmt.Errorf("写入新密码失败，状态未确认")
 	}
-	confirm, err := t.readPasswordPrompt()
+	confirm, err := t.readPasswordPrompt("再次确认密码提示")
 	if err != nil {
 		return "", fmt.Errorf("未收到确认密码提示；状态未确认，请人工核对: %w", err)
 	}
@@ -152,7 +153,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	}
 
 	// 等待 passwd 执行结束
-	_, err = t.ReadUntil(10*time.Second, "\n"+marker)
+	_, err = t.readNamedUntil(timeout, "passwd执行完成标记", "\n"+marker)
 	if err != nil {
 		return "", fmt.Errorf("密码修改完成后未返回 marker: %v", err)
 	}
@@ -175,7 +176,7 @@ func (t *TelnetClient) GetShadowHash(username string) (string, error) {
 		return "", err
 	}
 
-	resp, err := t.ReadUntil(5*time.Second, "\n"+marker)
+	resp, err := t.readNamedUntil(timeout, "密码状态读取完成标记", "\n"+marker)
 	if err != nil {
 		return "", err
 	}
@@ -220,18 +221,13 @@ EOF
 	if err := t.WriteLine(cmd); err != nil {
 		return fmt.Errorf("发送持久化命令失败: %w", err)
 	}
-	response, err := t.ReadUntil(timeout, "\n__ANYTIME_PERSIST_RC__0", "\n__ANYTIME_PERSIST_RC__1", "\n__ANYTIME_PERSIST_RC__2", "\n__ANYTIME_PERSIST_RC__")
+	response, err := t.readExpected(timeout, "持久化退出码完整行", func(text string) bool {
+		return regexp.MustCompile(`\n__ANYTIME_PERSIST_RC__[0-9]+\r?\n`).MatchString(text)
+	})
 	if err != nil {
 		return fmt.Errorf("等待持久化执行结果失败: %w", err)
 	}
-	// ReadUntil may stop at a fragmented prefix: finish the status line before parsing.
-	for !regexp.MustCompile(`\n__ANYTIME_PERSIST_RC__[0-9]+\r?\n`).MatchString(response) {
-		tail, e := t.ReadUntil(timeout, "\n")
-		if e != nil {
-			return fmt.Errorf("读取持久化退出码失败: %w", e)
-		}
-		response += tail
-	}
+
 	m := regexp.MustCompile(`\n__ANYTIME_PERSIST_RC__([0-9]+)\r?\n`).FindStringSubmatch(response)
 	if m[1] != "0" {
 		return fmt.Errorf("设备持久化执行失败，退出码=%s", m[1])
@@ -245,46 +241,54 @@ func (t *TelnetClient) sendCommand(cmd string) error {
 		return err
 	}
 
-	// 给设备一点时间响应
-	time.Sleep(1 * time.Second)
 	return nil
 }
 
 // ===================== ReadUntil =====================
-func (t *TelnetClient) ReadUntil(timeoutDuration time.Duration, matches ...string) (string, error) {
+func (t *TelnetClient) ReadUntil(duration time.Duration, matches ...string) (string, error) {
+	return t.readNamedUntil(duration, "命令完成标记或预期提示符", matches...)
+}
+
+func (t *TelnetClient) readNamedUntil(duration time.Duration, description string, matches ...string) (string, error) {
+	return t.readExpected(duration, description, func(text string) bool {
+		for _, match := range matches {
+			if strings.Contains(text, match) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// One absolute deadline per stage; partial output never extends the deadline.
+// Descriptions are static: never include raw responses, commands or passwords.
+func (t *TelnetClient) readExpected(duration time.Duration, description string, ready func(string) bool) (string, error) {
 	var result bytes.Buffer
-	buf := make([]byte, 1024)
-	deadline := time.Now().Add(timeoutDuration)
-
+	buf := make([]byte, 4096)
+	deadline := time.Now().Add(duration)
+	if err := t.conn.SetReadDeadline(deadline); err != nil {
+		return "", fmt.Errorf("设置等待%s期限失败: %w", description, err)
+	}
 	for {
-		if time.Now().After(deadline) {
-			return result.String(), fmt.Errorf("read timeout")
-		}
-
-		_ = t.conn.SetReadDeadline(deadline)
 		n, err := t.reader.Read(buf)
-		if err != nil {
-			if err == io.EOF {
-				return result.String(), io.ErrUnexpectedEOF
-			}
-			return result.String(), err
-		}
-
 		if n > 0 {
-			utf8Data := buf[:n]
-			result.Write(utf8Data)
+			result.Write(buf[:n])
 			if result.Len() > 128*1024 {
-				return "", fmt.Errorf("设备响应超过限制")
+				return "", fmt.Errorf("等待%s时设备响应超过限制", description)
 			}
-			resp := result.String()
-
-			for _, match := range matches {
-				if strings.Contains(resp, match) {
-					return resp, nil
-				}
+			if ready(result.String()) {
+				return result.String(), nil
 			}
-		} else {
-			time.Sleep(10 * time.Millisecond)
+		}
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() {
+				return result.String(), fmt.Errorf("等待%s超时（最长%s）: %w", description, duration, err)
+			}
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return result.String(), fmt.Errorf("等待%s失败: %w", description, err)
 		}
 	}
 }
@@ -344,9 +348,10 @@ func newBufioReader(conn net.Conn) *bufioReader {
 
 func (r *bufioReader) Read(p []byte) (int, error) {
 	n, err := r.conn.Read(r.buf)
-	if err != nil {
+	if n == 0 {
 		return 0, err
 	}
+	readErr := err
 
 	clean := make([]byte, 0, n)
 	i := 0
@@ -357,15 +362,24 @@ func (r *bufioReader) Read(p []byte) (int, error) {
 			opt := r.buf[i+2]
 
 			// 简单回应 Telnet 协商
+			if err := r.conn.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
+				return 0, fmt.Errorf("设置Telnet协商写入期限失败: %w", err)
+			}
+			var reply []byte
 			switch cmd {
 			case DO:
-				r.conn.Write([]byte{IAC, WONT, opt})
+				reply = []byte{IAC, WONT, opt}
 			case DONT:
-				r.conn.Write([]byte{IAC, WONT, opt})
+				reply = []byte{IAC, WONT, opt}
 			case WILL:
-				r.conn.Write([]byte{IAC, DONT, opt})
+				reply = []byte{IAC, DONT, opt}
 			case WONT:
-				r.conn.Write([]byte{IAC, DONT, opt})
+				reply = []byte{IAC, DONT, opt}
+			}
+			if len(reply) > 0 {
+				if _, err := r.conn.Write(reply); err != nil {
+					return 0, fmt.Errorf("发送Telnet协商响应失败: %w", err)
+				}
 			}
 			i += 3
 			continue
@@ -377,10 +391,8 @@ func (r *bufioReader) Read(p []byte) (int, error) {
 	// GBK -> UTF8
 	utf8Data, err := simplifiedchinese.GBK.NewDecoder().Bytes(clean)
 	if err != nil {
-		copy(p, clean)
-		return len(clean), nil
+		return copy(p, clean), readErr
 	}
 
-	copy(p, utf8Data)
-	return len(utf8Data), nil
+	return copy(p, utf8Data), readErr
 }

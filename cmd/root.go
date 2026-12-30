@@ -33,6 +33,8 @@ func Execute() {
 }
 
 func init() {
+	// Allow Explorer double-click to reach the default Web startup action.
+	cobra.MousetrapHelpText = ""
 	// Here you will define your flags and configuration settings.
 	// Cobra supports persistent flags, which, if defined here,
 	// will be global for your application.
