@@ -353,6 +353,7 @@ func TestPasswordManagerService_PolicyFailureStopsBatchAndReturnsError(t *testin
 				r.ReadString('\n')
 				fmt.Fprint(c, "Enter the new password (minimum of 5, maximum of 8 characters), please use a combination of upper and lower case letters and numbers.")
 				r.ReadString('\n')
+				fmt.Fprint(c, "BAD PASSWORD: device rejected password\r\n")
 			}()
 		}
 	}()

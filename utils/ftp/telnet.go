@@ -163,9 +163,7 @@ func (t *TelnetClient) ChangePasswd(password string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("未收到新密码提示；未提交新密码: %w", err)
 	}
-	if err := ParsePasswordRule(prompt).Check(password); err != nil {
-		return "", err
-	}
+	// Policy banners on embedded firmware can be stale; let passwd enforce its rules.
 	if strings.Contains(prompt, "# ") {
 		return "", fmt.Errorf("设备未进入 passwd 改密交互")
 	}

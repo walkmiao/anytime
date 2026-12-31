@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestChangePasswdReportsDevicePolicy(t *testing.T) {
+func TestChangePasswdSubmitsDespitePolicyBanner(t *testing.T) {
 	a, b := net.Pipe()
 	defer b.Close()
 	client := &TelnetClient{conn: a, reader: newBufioReader(a), writer: newBufioWriter(a)}
@@ -29,6 +29,7 @@ func TestChangePasswdReportsDevicePolicy(t *testing.T) {
 		fmt.Fprint(b, "Enter the new password (minimum of 5, maximum of 8 characters), please use a combination of upper and lower case letters and numbers.")
 		_, err := r.ReadString('\n')
 		sent <- err == nil
+		fmt.Fprint(b, "BAD PASSWORD: device rejected password\r\n")
 	}()
 	_, err := client.ChangePasswd("fixture-too-long")
 	client.Close()
@@ -39,8 +40,8 @@ func TestChangePasswdReportsDevicePolicy(t *testing.T) {
 	if strings.Contains(err.Error(), "fixture-too-long") {
 		t.Fatal("error exposed password")
 	}
-	if <-sent {
-		t.Fatal("invalid password was sent to device")
+	if !<-sent {
+		t.Fatal("policy banner prevented password submission")
 	}
 }
 
@@ -83,7 +84,7 @@ func testChangePasswdActualResult(t *testing.T, result, afterHash string, wantEr
 			done <- fmt.Errorf("unexpected command %q", command)
 			return
 		}
-		fmt.Fprint(b, "New password:")
+		fmt.Fprint(b, "Enter the new password (minimum of 5, maximum of 8 characters), please use a combination of upper and lower case letters and numbers.")
 		first, _ := r.ReadString('\n')
 		fmt.Fprint(b, "Re-enter new password:")
 		second, _ := r.ReadString('\n')
